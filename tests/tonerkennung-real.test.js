@@ -165,3 +165,27 @@ test('realistisch: leiser Anschlag nach lautem wird erkannt', () => {
 test('realistisch: nur Rauschen und Brummen – keine Fantasie-Noten', () => {
   assert.deepEqual(listen([], 4, { noiseLevel: 0.02, hum: 0.03 }), []);
 });
+
+// Rückmeldung vom echten Klavier (29.11.2026): „erkennt die Taste, macht aber nicht weiter“ und
+// „geht nur, wenn man kurz drückt“. Ursachen: Grundrauschen-Schätzung lief bei durchgehend klingenden
+// Tönen mit hoch (App wurde taub), und ein erneuter Anschlag der noch klingenden Taste fiel nicht auf.
+const melody = (notes, step = 0.75) => notes.map((n, i) => [0.3 + i * step, n]);
+
+test('realistisch: leise gespielt, viele Noten nacheinander – die Erkennung wird nicht taub', () => {
+  const played = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'G4', 'E4'];
+  assert.deepEqual(listen(melody(played), 9, { gain: 0.05, noiseLevel: 0.006 }), played);
+});
+
+test('realistisch: Bassnoten leise und gehalten – alle erkannt', () => {
+  const played = ['C3', 'E3', 'G3', 'C3', 'F3', 'A3', 'G3'];
+  assert.deepEqual(listen(melody(played), 7, { gain: 0.05, noiseLevel: 0.006 }), played);
+});
+
+test('realistisch: dieselbe Taste gehalten und neu angeschlagen (a a a a) zählt jedes Mal', () => {
+  assert.deepEqual(listen(melody(['G4', 'A4', 'A4', 'A4', 'A4', 'G4']), 6), ['G4', 'A4', 'A4', 'A4', 'A4', 'G4']);
+});
+
+test('realistisch: verstimmtes Klavier – Schweben der Saiten zählt nicht als neuer Anschlag', () => {
+  const played = ['F4', 'G4', 'G4', 'A4', 'A4', 'A4', 'A4', 'G4'];
+  assert.deepEqual(listen(melody(played), 8.5, { detuneCents: 6 }), played);
+});

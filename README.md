@@ -94,5 +94,18 @@ räumt alte Caches auf. Der Service Worker holt online ohnehin immer zuerst die 
 
 Der Mikrofon-Knopf schaltet die Tonerkennung ein: Die App hört zu, du spielst die Note am Klavier.
 `js/pitch.js` erkennt die Tonhöhe (YIN-Verfahren) und einzelne Anschläge, `js/mic.js` holt das Mikrofon-Signal.
+
+Nach Rückmeldung vom echten Klavier (Version 1.13) verbessert und mit einer Simulation gemessen (Hall, automatische
+Pegelanpassung des Handys, verstimmte Saitenchöre, lange gehaltene Tasten, leises Spiel; 243 Noten): vorher 86 %
+erkannt bei 8 Fehlzählungen, jetzt 98 % bei keiner.
+- Das Grundrauschen wird nur noch sehr langsam nach oben angepasst – vorher galt bei durchgehend klingenden Tönen nach
+  wenigen Sekunden die Musik selbst als Rauschen, und die App wurde taub.
+- Neue Anschläge werden zusätzlich an neuer Energie im Spektrum erkannt, auch wenn der alte Ton noch laut klingt
+  (gehaltene Taste, dieselbe Taste noch einmal). Schweben verstimmter Saiten zählt nicht als Anschlag.
+- Klavier-Filter: Bei unklarer Anstiegszeit (35–100 ms) entscheidet, ob der Ton abklingt (Klavier) oder steht (Gesang),
+  statt den Ton zu verwerfen und für die Dauer des Klangs zu sperren.
+- Noten, die in der kurzen Pause nach einer richtigen Antwort gespielt werden, werden danach ausgewertet statt verworfen.
+- „Anhören“ pausiert das Mikrofon (iPhone spielt sonst nur leise über den Hörer) und schaltet es danach wieder ein;
+  während des Vorspielens wird der Knopf zu „Stopp“.
 Im Mikrofon-Modus spielt die App selbst keinen Ton, damit sie sich nicht selbst hört.
 `tests/tonerkennung.test.js` prüft die Erkennung mit künstlichen Klaviertönen für alle Noten.

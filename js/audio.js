@@ -134,8 +134,9 @@ export class Piano {
     return ((this.ctx?.outputLatency || this.ctx?.baseLatency || 0) * 1000);
   }
 
-  // delay: Sekunden ab jetzt (zum Vorspielen ganzer Melodien)
-  voice(freq, delay = 0) {
+  // delay: Sekunden ab jetzt (zum Vorspielen ganzer Melodien); bus: eigener Regler, damit sich ein
+  // vorausgeplantes Vorspielen stoppen lässt
+  voice(freq, delay = 0, bus = this.out) {
     const ctx = this.ctx;
     const t = ctx.currentTime + 0.005 + delay;
     const dur = Math.min(3.2, 1.3 + 160 / freq); // tiefe Töne klingen länger
@@ -151,7 +152,7 @@ export class Piano {
     tone.type = 'lowpass';
     tone.frequency.setValueAtTime(Math.min(12000, freq * 10), t);
     tone.frequency.exponentialRampToValueAtTime(Math.max(500, freq * 2.5), t + dur * 0.7);
-    tone.connect(env).connect(this.out);
+    tone.connect(env).connect(bus);
 
     let sum = 0;
     for (let n = 1; n <= count; n++) sum += 1 / n ** 1.15;

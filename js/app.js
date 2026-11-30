@@ -95,6 +95,7 @@ const ui = {
   sumRhythmHint: $('#sum-rhythm-hint'),
   rhythmBtn: $('#rhythm-btn'),
   rhythmTempo: $('#rhythm-tempo'),
+  songListen: $('#song-listen'),
   hands: $('#hands'),
   songbar: $('#songbar'),
   songTitle: $('#song-title'),
@@ -326,9 +327,12 @@ function startRound() {
 let songLayout = null;
 let currentSong = null;
 let playbackUntil = 0; // während „Anhören“ zählt das Mikrofon nicht
+let playback = null; // Vorspielen läuft: { bus, timer, micWasOn }
+let micQueue = null; // im Mikrofon-Modus während der kurzen Sperre gehörte Note
 
 function showSongs() {
   stopRhythm();
+  stopPlayback();
   clearTimeout(timer);
   const card = (song) => {
     const notes = songNotes(song);
@@ -355,6 +359,8 @@ const eventItem = (e) => ({
 });
 
 function startSong(song) {
+  stopPlayback();
+  micQueue = null;
   currentSong = song;
   const hands = handsFor(song, settings.hands);
   songLayout = layoutScore(song, hands);
@@ -405,6 +411,7 @@ let lastRhythm = null; // Ergebnis für die Auswertung
 
 async function startRhythm() {
   if (!currentSong) return;
+  stopPlayback();
   stopRhythm();
   clearTimeout(timer);
   piano.unlock();
@@ -533,26 +540,49 @@ function stopRhythm() {
   ui.rhythmBtn.innerHTML = '♩ Im Takt<span class="long"> spielen</span>';
 }
 
-// Melodie vorspielen (Tempo aus dem Lied, Viertel = 60/Tempo Sekunden)
+// Melodie vorspielen (Tempo aus dem Lied, Viertel = 60/Tempo Sekunden).
+// iPhone: Solange das Mikrofon läuft, spielt iOS Töne nur leise über den Hörer oben am Telefon.
+// Deshalb pausiert das Mikrofon beim Vorspielen und geht danach von selbst wieder an.
+function stopPlayback({ resumeMic = true } = {}) {
+  if (!playback) return;
+  const { bus, timer, micWasOn } = playback;
+  playback = null;
+  clearTimeout(timer);
+  bus.disconnect(); // vorausgeplante Töne verstummen
+  playbackUntil = 0;
+  ui.songListen.innerHTML = '▶ Anhören';
+  if (micWasOn && resumeMic && !mic.active) startMic();
+}
+
 async function playSong() {
   if (!currentSong) return;
+  if (playback) return stopPlayback();
+  const micWasOn = mic.active;
+  if (micWasOn) stopMic();
   piano.unlock();
   if (piano.ctx && piano.ctx.state !== 'running') await piano.ctx.resume().catch(() => {});
-  if (!piano.ctx) return showToast('Dieser Browser kann keine Töne abspielen.');
-  if (piano.ctx.state !== 'running') return showToast('Ton ist noch nicht freigegeben – bitte nochmal tippen.');
+  const fail = (text) => {
+    if (micWasOn && !mic.active) startMic(); // Mikrofon nicht ausgeschaltet zurücklassen
+    showToast(text);
+  };
+  if (!piano.ctx) return fail('Dieser Browser kann keine Töne abspielen.');
+  if (piano.ctx.state !== 'running') return fail('Ton ist noch nicht freigegeben – bitte nochmal tippen.');
   const quarter = 60 / currentSong.tempo;
+  const bus = piano.ctx.createGain();
+  bus.connect(piano.out);
   let end = 0;
   for (const text of [currentSong.melody, currentSong.left].filter(Boolean)) {
     let t = 0.1;
     for (const n of parseMelody(text).flat()) {
-      if (!n.rest && !n.tiedFrom) piano.voice(frequency(n.note), t); // Pausen und Haltebögen klingen nicht neu
+      if (!n.rest && !n.tiedFrom) piano.voice(frequency(n.note), t, bus); // Pausen und Haltebögen klingen nicht neu
       t += n.beats * quarter;
     }
     end = Math.max(end, t);
   }
-  const t = end;
-  playbackUntil = performance.now() + t * 1000 + 800;
-  if (mic.active) showToast('Beim Anhören wertet das Mikrofon nicht.');
+  playbackUntil = performance.now() + end * 1000 + 800;
+  playback = { bus, micWasOn, timer: setTimeout(() => stopPlayback(), end * 1000 + 1200) };
+  ui.songListen.innerHTML = '■ Stopp';
+  if (micWasOn) showToast('Mikrofon pausiert beim Vorspielen – danach geht es wieder an.');
 }
 
 function nextNote() {
@@ -595,7 +625,17 @@ function continueSequence(done) {
   if (trainer.advance()) {
     drawSequence(trainer.position);
     ready();
+    flushMicQueue();
   } else nextSequence();
+}
+
+// Mikrofon in Notenfolgen und Liedern: Eine Note, die in der kurzen Pause nach einer richtigen Antwort
+// gespielt wurde, nicht verwerfen, sondern danach auswerten (die nächste Note steht ja schon da).
+// Gerade bei gehaltenen Tasten gibt es sonst keinen zweiten Anschlag – der Ton wäre verloren.
+function flushMicQueue() {
+  const q = micQueue;
+  micQueue = null;
+  if (q && performance.now() - q.heard < 1500 && !locked && trainer.current) answer(noteFromMidi(q.midi), q.at, 'mic');
 }
 
 // Aufgabe steht: Tasten zurücksetzen, Zähler aktualisieren, Eingabe freigeben
@@ -670,7 +710,12 @@ function showFeedback(result, tapped) {
 const mic = new Microphone({
   onNote: (midi, at) => {
     if (document.body.dataset.view === 'sync') return syncTap(at, 'mic');
-    if (locked || !trainer.current || document.body.dataset.view !== 'play' || performance.now() < playbackUntil) return;
+    if (!trainer.current || document.body.dataset.view !== 'play' || performance.now() < playbackUntil) return;
+    if (locked) {
+      // nur nach einer richtigen Note in einer Folge vormerken (nach einem Fehler wird gerade die Lösung gezeigt)
+      if (trainer.isSequence && trainer.answers.at(-1)?.correct) micQueue = { midi, at, heard: performance.now() };
+      return;
+    }
     answer(noteFromMidi(midi), at, 'mic');
   },
   // Pegel + live gehörte Note anzeigen; nach 8 s Stille einen Hinweis geben
