@@ -43,7 +43,8 @@ export class Microphone {
     await this.ctx.resume().catch(() => {});
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = FRAME;
-    this.ctx.createMediaStreamSource(this.stream).connect(this.analyser);
+    this.source = this.ctx.createMediaStreamSource(this.stream);
+    this.source.connect(this.analyser);
     this.buf = new Float32Array(FRAME);
     this.listener = new NoteListener();
     for (const track of this.stream.getAudioTracks()) track.addEventListener('ended', () => this.onEnded?.());
@@ -60,7 +61,7 @@ export class Microphone {
     const frame = analyseFrame(this.buf, this.ctx.sampleRate, this.calibrating ? 440 : this.refA);
     const { rms, hf, midi } = frame;
     // midi nur melden, wenn deutlich lauter als das Grundrauschen (für die Anzeige „höre: …“)
-    const heard = midi !== null && rms > Math.max(this.listener.minRms, (this.listener.floor ?? 0) * 3) ? midi : null;
+    const heard = midi !== null && rms > Math.max(this.listener.minRms, (this.listener.floor ?? 0) * 2) ? midi : null;
     this.onLevel?.(rms, heard);
     const note = this.listener.feed(rms, midi, now, hf, frame);
     this.onFrame?.(frame, note);
@@ -76,7 +77,48 @@ export class Microphone {
     this.tick();
   }
 
+  // Rohsignal für die Fehlersuche aufnehmen (lückenlos, mono). onProgress(0…1).
+  // Liefert { samples, sampleRate }; endet früher, wenn das Mikrofon ausgeht.
+  record(seconds, onProgress) {
+    if (!this.ctx || !this.source) return Promise.reject(new Error('Mikrofon ist aus'));
+    const sampleRate = this.ctx.sampleRate;
+    const total = Math.round(seconds * sampleRate);
+    const out = new Float32Array(total);
+    let n = 0;
+    // ScriptProcessor ist alt, läuft aber überall (auch in Safari); stumm an den Ausgang, sonst läuft er nicht
+    const proc = this.ctx.createScriptProcessor(4096, 1, 1);
+    const mute = this.ctx.createGain();
+    mute.gain.value = 0;
+    this.source.connect(proc);
+    proc.connect(mute).connect(this.ctx.destination);
+    return new Promise((resolve) => {
+      const finish = () => {
+        if (!this.recording) return;
+        this.recording = null;
+        proc.onaudioprocess = null;
+        try {
+          this.source?.disconnect(proc);
+          proc.disconnect();
+          mute.disconnect();
+        } catch {
+          // schon getrennt
+        }
+        resolve({ samples: out.slice(0, n), sampleRate });
+      };
+      this.recording = { finish };
+      proc.onaudioprocess = (e) => {
+        const d = e.inputBuffer.getChannelData(0);
+        const k = Math.min(d.length, total - n);
+        out.set(d.subarray(0, k), n);
+        n += k;
+        onProgress?.(n / total);
+        if (n >= total) finish();
+      };
+    });
+  }
+
   stop() {
+    this.recording?.finish();
     cancelAnimationFrame(this.raf);
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.ctx?.close().catch(() => {});

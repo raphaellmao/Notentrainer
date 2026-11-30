@@ -138,6 +138,27 @@
       <p class="note-small" id="tune-current"></p>
     </section>
 
+    <section class="mictest" aria-labelledby="mictest-title">
+      <h2 id="mictest-title">Mikrofon-Test</h2>
+      <p class="tune-help">Spiel ein paar Töne am Klavier. Hier siehst du, was das Mikrofon hört und ob die App die Note zählt – und wenn nicht, warum.</p>
+      <div class="tuner mt-live" aria-live="off">
+        <div class="tuner-note" id="mt-note">–</div>
+        <div class="mt-level" aria-hidden="true"><i id="mt-level"></i><span class="mt-floor" id="mt-floor"></span></div>
+        <div class="tuner-cents" id="mt-info">&nbsp;</div>
+      </div>
+      <ol class="mt-log" id="mt-log" aria-live="polite"></ol>
+      <div class="mt-rec">
+        <h3>Aufnahme für die Fehlersuche</h3>
+        <p class="note-small">Hakt die Erkennung? Spiel 15 Sekunden so wie beim Üben – gern genau die Stelle, an der es hakt. Die Aufnahme bleibt auf dem Handy; du kannst sie als Datei sichern und weitergeben, dann lässt sich die Erkennung an deinem Klavier prüfen.</p>
+        <button type="button" class="primary" id="mt-rec">15 Sekunden aufnehmen</button>
+        <div id="mt-rec-result" aria-live="polite"></div>
+      </div>
+      <div class="tune-actions">
+        <button type="button" class="secondary" data-action="tune">Klavier einmessen</button>
+        <button type="button" class="secondary" id="mt-close">Schließen</button>
+      </div>
+    </section>
+
     <section class="sync" aria-labelledby="sync-title">
       <h2 id="sync-title">Takt-Abgleich</h2>
       <p class="tune-help">Handy-Lautsprecher, Bluetooth-Kopfhörer und Mikrofon sind ein wenig verzögert. Hier misst die App, wie viel, und rechnet es bei „Im Takt spielen“ heraus.</p>

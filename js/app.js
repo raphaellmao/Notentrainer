@@ -12,6 +12,7 @@ import { keyboardLayout, keyAtClientPoint, renderKeyboard } from './keyboard.js'
 import { Trainer, noteOverview, accidentalOverview } from './trainer.js';
 import { createBackup, backupFileName, parseBackup, restoreBackup, undoRestore, hasSafetyCopy } from './backup.js';
 import { loadHistory, saveHistory, recordNote, recordRound, lastDays, weekSummary, renderHistoryChart } from './history.js';
+import { encodeWav, analyseRecording } from './recording.js';
 import { Piano } from './audio.js';
 
 const SETTINGS_KEY = 'notentrainer.einstellungen.v1';
@@ -156,7 +157,7 @@ function syncControls() {
 }
 
 // Während die Übersicht offen ist, merkt sich die App nur, wohin es danach zurückgeht.
-const OVERLAYS = ['overview', 'tune', 'sync'];
+const OVERLAYS = ['overview', 'tune', 'sync', 'mictest'];
 function setView(view) {
   if (OVERLAYS.includes(document.body.dataset.view)) viewBeforeOverview = view;
   else document.body.dataset.view = view;
@@ -668,7 +669,7 @@ function showFeedback(result, tapped) {
       ui.feedback.innerHTML =
         '<span class="listen"><span class="listen-text">Spiel die Note am Klavier</span>' +
         '<span class="mic-level"><i></i></span><span class="heard"></span>' +
-        '<button type="button" class="link-btn" data-action="tune">Einmessen</button></span>';
+        '<button type="button" class="link-btn" data-action="mictest">Test</button></span>';
     } else {
       const hint = trainer.isSequence ? 'Spiel die Noten von links nach rechts.' : 'Tippe die passende Taste.';
       ui.feedback.innerHTML = trainer.progress.answered === 0 ? `<span class="hint">${hint}</span>` : '';
@@ -710,6 +711,7 @@ function showFeedback(result, tapped) {
 const mic = new Microphone({
   onNote: (midi, at) => {
     if (document.body.dataset.view === 'sync') return syncTap(at, 'mic');
+    if (document.body.dataset.view === 'mictest') return; // nur anzeigen, nicht werten
     if (!trainer.current || document.body.dataset.view !== 'play' || performance.now() < playbackUntil) return;
     if (locked) {
       // nur nach einer richtigen Note in einer Folge vormerken (nach einem Fehler wird gerade die Lösung gezeigt)
@@ -720,6 +722,7 @@ const mic = new Microphone({
   },
   // Pegel + live gehörte Note anzeigen; nach 8 s Stille einen Hinweis geben
   onLevel: (level, heardMidi) => {
+    if (document.body.dataset.view === 'mictest') micTestFrame(level, heardMidi);
     const now = performance.now();
     if (heardMidi !== null) {
       lastHeard = { midi: heardMidi, at: now };
@@ -824,6 +827,123 @@ function saveTuning(refA) {
   saveSettings();
   closeTune();
   showToast(refA === 440 ? 'Zurückgesetzt auf a¹ = 440 Hz' : `Eingemessen: a¹ ≈ ${refA.toFixed(1)} Hz`);
+}
+
+// --- Mikrofon-Test: was hört das Mikrofon, was zählt, was nicht (und warum) ---
+let micTestShown = 0; // Anzahl der bereits angezeigten Protokolleinträge
+let recordingFile = null;
+
+async function showMicTest() {
+  stopRhythm();
+  stopPlayback({ resumeMic: false });
+  clearTimeout(timer);
+  if (!OVERLAYS.includes(document.body.dataset.view)) viewBeforeOverview = document.body.dataset.view;
+  if (!mic.active) await startMic();
+  if (!mic.active) return; // keine Erlaubnis – Hinweis kam schon
+  document.body.dataset.view = 'mictest';
+  micTestShown = -1;
+  recordingFile = null;
+  $('#mt-rec').disabled = false;
+  $('#mt-rec').textContent = '15 Sekunden aufnehmen';
+  $('#mt-rec-result').innerHTML = '';
+  renderMicLog();
+}
+
+function closeMicTest() {
+  mic.recording?.finish();
+  document.body.dataset.view = viewBeforeOverview;
+  if (viewBeforeOverview === 'play') {
+    drawKeyboard();
+    if (!locked) shownAt = performance.now();
+    showFeedback(null);
+  }
+}
+
+function micTestFrame(level, heardMidi) {
+  const floor = mic.listener?.floor ?? 0;
+  const pct = (x) => `${Math.min(100, Math.sqrt(x) * 350)}%`;
+  $('#mt-level').style.width = pct(level);
+  $('#mt-floor').style.left = pct(floor * 2);
+  $('#mt-note').textContent = heardMidi !== null ? helmholtzName(noteFromMidi(heardMidi)) : '–';
+  $('#mt-info').textContent = level < Math.max(0.003, floor * 2) ? 'zu leise – näher ans Klavier?' : heardMidi !== null ? 'Ton erkannt' : 'Geräusch, kein klarer Ton';
+  if ((mic.listener?.events?.length ?? 0) !== micTestShown) renderMicLog();
+}
+
+function renderMicLog() {
+  const events = mic.listener?.events ?? [];
+  micTestShown = events.length;
+  $('#mt-log').innerHTML = events.length
+    ? events
+        .slice(-8)
+        .reverse()
+        .map((e) => `<li class="${e.counted ? 'ok' : 'no'}"><b>${helmholtzName(noteFromMidi(e.midi))}</b>${e.counted ? `gezählt <span>(${e.reason})</span>` : `nicht gezählt: <span>${e.reason}</span>`}</li>`)
+        .join('')
+    : '<li class="empty">Noch keine Note gehört – spiel eine Taste.</li>';
+}
+
+async function recordForDiagnosis() {
+  const btn = $('#mt-rec');
+  const out = $('#mt-rec-result');
+  btn.disabled = true;
+  out.innerHTML = '';
+  const seconds = 15;
+  let rec;
+  try {
+    rec = await mic.record(seconds, (p) => (btn.textContent = `Aufnahme läuft … noch ${Math.ceil(seconds * (1 - p))} s`));
+  } catch {
+    btn.disabled = false;
+    btn.textContent = '15 Sekunden aufnehmen';
+    out.innerHTML = '<p class="import-error">Aufnahme nicht möglich – ist das Mikrofon an?</p>';
+    return;
+  }
+  btn.disabled = false;
+  btn.textContent = 'Neu aufnehmen';
+  const { samples, sampleRate } = rec;
+  if (samples.length < sampleRate) {
+    out.innerHTML = '<p class="import-error">Aufnahme zu kurz.</p>';
+    return;
+  }
+  // gleich auswerten – mit derselben Erkennung und Stimmung wie beim Üben
+  const { events } = analyseRecording(samples, sampleRate, { refA: settings.refA });
+  const counted = events.filter((e) => e.counted);
+  const missed = events.filter((e) => !e.counted);
+  const stamp = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  const name = `notentrainer-aufnahme-${stamp.getFullYear()}-${p2(stamp.getMonth() + 1)}-${p2(stamp.getDate())}-${p2(stamp.getHours())}${p2(stamp.getMinutes())}.wav`;
+  recordingFile = new File([encodeWav(samples, sampleRate)], name, { type: 'audio/wav' });
+  out.innerHTML =
+    `<p><b>${(samples.length / sampleRate).toFixed(0)} s aufgenommen.</b> Darin gezählt: ${counted.length} Noten` +
+    (counted.length ? ` (${counted.map((e) => helmholtzName(e.note)).join(' ')})` : '') +
+    (missed.length ? `, nicht gezählt: ${missed.length}` : '') +
+    '.</p>' +
+    '<button type="button" class="primary" id="mt-save">Als Datei sichern</button>';
+  $('#mt-save').addEventListener('click', saveRecording);
+}
+
+async function saveRecording() {
+  if (!recordingFile) return;
+  const out = $('#mt-rec-result');
+  const msg = (text) => {
+    out.querySelector('.mt-saved')?.remove();
+    out.insertAdjacentHTML('beforeend', `<p class="mt-saved backup-ok">${text}</p>`);
+  };
+  try {
+    if (navigator.canShare?.({ files: [recordingFile] })) {
+      await navigator.share({ files: [recordingFile], title: 'Notentrainer – Aufnahme' });
+      return msg(`Gesichert als „${recordingFile.name}“.`);
+    }
+  } catch (err) {
+    if (err?.name === 'AbortError') return msg('Sichern abgebrochen.');
+  }
+  const url = URL.createObjectURL(recordingFile);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = recordingFile.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  msg(`Gesichert als „${recordingFile.name}“ (im Download-Ordner).`);
 }
 
 // --- Takt-Abgleich ---
@@ -964,7 +1084,7 @@ async function startMic() {
   try {
     await mic.start();
     lastSoundAt = performance.now();
-    showToast(settings.refA === 440 ? 'Mikrofon an. Tipp: Klavier einmal „Einmessen“' : 'Mikrofon an – spiel die Noten am Klavier');
+    showToast(settings.refA === 440 ? 'Mikrofon an. Tipp: unter „Test“ das Klavier einmal einmessen' : 'Mikrofon an – spiel die Noten am Klavier');
   } catch (err) {
     mic.stop();
     const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
@@ -1190,7 +1310,14 @@ $('#backup-undo').addEventListener('click', undoBackup);
 // Einmessen: Knopf im Mikrofon-Hinweis (wird neu gezeichnet, daher über die Rückmeldung abgefangen)
 ui.feedback.addEventListener('click', (event) => {
   if (event.target.closest('[data-action="tune"]')) showTune();
+  if (event.target.closest('[data-action="mictest"]')) showMicTest();
 });
+$('.mictest [data-action="tune"]').addEventListener('click', () => {
+  closeMicTest();
+  showTune();
+});
+$('#mt-close').addEventListener('click', closeMicTest);
+$('#mt-rec').addEventListener('click', recordForDiagnosis);
 $('#tune-save').addEventListener('click', () => tuneResult && saveTuning(tuneResult.refA));
 $('#tune-reset').addEventListener('click', () => saveTuning(440));
 $('#tune-cancel').addEventListener('click', closeTune);

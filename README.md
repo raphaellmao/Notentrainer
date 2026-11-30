@@ -109,3 +109,21 @@ erkannt bei 8 Fehlzählungen, jetzt 98 % bei keiner.
   während des Vorspielens wird der Knopf zu „Stopp“.
 Im Mikrofon-Modus spielt die App selbst keinen Ton, damit sie sich nicht selbst hört.
 `tests/tonerkennung.test.js` prüft die Erkennung mit künstlichen Klaviertönen für alle Noten.
+
+### Mikrofon-Test und Aufnahme für die Fehlersuche
+
+Im Mikrofon-Hinweis unter den Noten führt „Test“ zum Mikrofon-Test: Pegel, gehörter Ton und ein Protokoll, welche
+Noten gezählt wurden und welche nicht – mit Grund („klingt nicht ab (Stimme?)“, „kein neuer Anschlag (Ton klingt nur
+nach)“, „Mischklang …“). Von dort geht es auch zum Einmessen.
+
+„15 Sekunden aufnehmen“ speichert das rohe Mikrofon-Signal (`js/recording.js`, WAV 16 Bit mono), wertet es sofort mit
+derselben Erkennung aus und bietet es zum Sichern an (Teilen-Menü bzw. Download). Am Rechner:
+
+```
+node tools/aufnahme-pruefen.mjs notentrainer-aufnahme-….wav --refA 440 --erwartet "C4 D4 E4 F4 G4"
+```
+
+zeigt Zeitpunkt, Note und Ergebnis jedes Anschlags, Pegel und Rauschabstand und – mit `--erwartet` – wie viele der
+gespielten Noten erkannt wurden. So lässt sich die Erkennung an echten Aufnahmen prüfen statt nur an simulierten.
+Schon beim Bau gefunden: Eine kurze Störung im Aufnahmestrom ließ dieselbe Note doppelt zählen; ein Spektrum-Sprung
+zählt seitdem nur, wenn es dabei auch lauter wird.

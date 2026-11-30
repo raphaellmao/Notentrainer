@@ -226,6 +226,7 @@ export class NoteListener {
   // frame (optional): { spec, sampleRate } aus analyseFrame – für die Plausibilitätsprüfung
   feed(level, midi, t, hf = level, frame = null) {
     const prevSpec = this.lastSpec ?? null;
+    this.lastT = t;
     this.lastSpec = frame?.spec ?? null;
     this.sampleRate = frame?.sampleRate ?? this.sampleRate;
     this.refA = frame?.refA ?? this.refA ?? 440;
@@ -252,10 +253,14 @@ export class NoteListener {
     const minHf = this.history.length ? Math.min(...this.history.map((h) => h.hf)) : hf;
     const minLevel = this.history.length ? Math.min(...this.history.map((h) => h.level)) : level;
     this.history.push({ t, hf, level });
+    this.prevLevel = this.history.length > 1 ? this.history[this.history.length - 2].level : level;
 
     // deutlich über dem Grundrauschen – bei klar erkannter Tonhöhe reicht das Doppelte (leises Spiel)
     const loudEnough = level > Math.max(this.minRms, this.floor * (midi !== null ? 2 : 3));
-    const attack = hf > minHf * this.rise || level > minLevel * this.levelRise || flux > this.fluxRise;
+    // Spektrum-Sprung zählt nur, wenn es dabei auch lauter wird: Ein Anschlag bringt immer Energie dazu;
+    // eine kurze Störung im Aufnahmestrom (Aussetzer) verändert nur das Spektrum (in einer Aufnahme gefunden)
+    const louder = level > (this.prevLevel ?? 0) * 1.02;
+    const attack = hf > minHf * this.rise || level > minLevel * this.levelRise || (flux > this.fluxRise && louder);
     if (!loudEnough) this.sounding = null; // verklungen: dieselbe Note darf wieder zählen
     // Sperrzeit nach einem Anschlag – aber nur, wenn er auch gezählt wurde. Ein verworfener Schein-Anschlag
     // (Schweben) darf einen echten, deutlich stärkeren kurz danach nicht verdecken.
@@ -297,7 +302,7 @@ export class NoteListener {
         return this.emit(w.midi, w.ref, w.at);
       } else if (t - w.at > this.decayCheckMs) {
         this.waiting = null;
-        return this.reject(w.midi);
+        return this.reject(w.midi, 'klingt nicht ab (Stimme?)');
       } else return null;
     }
     if (this.open && t - this.onsetAt > this.windowMs) this.open = false;
@@ -311,8 +316,8 @@ export class NoteListener {
       }
       if (frame?.freq) this.candFreqs.push(frame.freq);
       if (this.count >= this.stableFrames) {
-        if (this.pianoOnly && wobble(this.candFreqs) > this.maxWobbleCents) return this.reject(midi); // Tonhöhe schwankt
-        if (this.pianoOnly && this.onsetRise !== null && this.onsetRise > this.voiceRiseMs) return this.reject(midi); // weicher Einsatz
+        if (this.pianoOnly && wobble(this.candFreqs) > this.maxWobbleCents) return this.reject(midi, 'Tonhöhe schwankt (Stimme?)');
+        if (this.pianoOnly && this.onsetRise !== null && this.onsetRise > this.voiceRiseMs) return this.reject(midi, 'weicher Einsatz (Stimme?)');
         if (this.pianoOnly && this.onsetRise !== null && this.onsetRise > this.maxRiseMs) {
           this.open = false;
           this.waiting = { midi, ref: this.onsetRef, at: this.onsetAt, peak: this.onsetPeak, other: 0 };
@@ -329,11 +334,19 @@ export class NoteListener {
     return null;
   }
 
+  // Protokoll für den Mikrofon-Test: was wurde gezählt, was verworfen und warum (letzte 30 Einträge)
+  log(midi, counted, reason) {
+    this.events = this.events ?? [];
+    this.events.push({ t: this.lastT, at: this.eventAt ?? this.lastT, midi, counted, reason });
+    if (this.events.length > (this.maxEvents ?? 30)) this.events.shift();
+  }
+
   // Ton gehört, aber nicht vom Klavier: nicht melden, aber merken (sonst Tonwechsel-Regel)
-  reject(midi) {
+  reject(midi, reason = 'kein Klavierton') {
     this.open = false;
     this.sounding = midi;
     this.rejected = (this.rejected ?? 0) + 1;
+    this.log(midi, false, reason);
     return null;
   }
 
@@ -343,11 +356,12 @@ export class NoteListener {
     this.open = false;
     // Dieselbe, noch klingende Taste: nur bei deutlichem Zuwachs im Spektrum (sonst bloß Schwebung)
     const same = midi === this.sounding;
-    if (same && at === this.onsetAt && this.onsetFlux < this.sameFlux) return null; // nur Schwebung
+    if (same && at === this.onsetAt && this.onsetFlux < this.sameFlux) return this.log(midi, false, 'kein neuer Anschlag (Ton klingt nur nach)'), null;
     // Mischklang-Prüfung nur bei anderem Ton (virtuelle Grundtöne); dieselbe Taste ist über den Zuwachs belegt
-    if (!same && !hasNewEnergy(midi, this.lastSpec, ref, this.sampleRate, this.refA)) return null;
+    if (!same && !hasNewEnergy(midi, this.lastSpec, ref, this.sampleRate, this.refA)) return this.log(midi, false, 'Mischklang – kein neuer Ton erkennbar'), null;
     this.sounding = midi;
     this.emittedAt = at ?? this.onsetAt;
+    this.log(midi, true, at === this.onsetAt ? 'Anschlag' : 'Tonwechsel');
     return midi;
   }
 }
