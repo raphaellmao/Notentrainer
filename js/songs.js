@@ -26,6 +26,7 @@ export const SONGS = [
     origin: 'Volkslied (Melodie: „Ah! vous dirai-je, maman“)',
     time: [4, 4],
     tempo: 100,
+    left: 'C3w | F3h C3h | F3h C3h | G3h C3h | C3h G3h | C3h G3h | C3h G3h | C3h G3h | C3w | F3h C3h | F3h C3h | G3h C3h',
     melody:
       'C4q C4q G4q G4q | A4q A4q G4h | F4q F4q E4q E4q | D4q D4q C4h | ' +
       'G4q G4q F4q F4q | E4q E4q D4h | G4q G4q F4q F4q | E4q E4q D4h | ' +
@@ -65,6 +66,7 @@ export const SONGS = [
     time: [4, 4],
     tempo: 110,
     lyrics: 'Jin-gle bells, jin-gle bells, jin-gle all the way! Oh what fun it is to ride in a one-horse o-pen sleigh, hey! Jin-gle bells, jin-gle bells, jin-gle all the way! Oh what fun it is to ride in a one-horse o-pen sleigh.',
+    left: 'C3w | C3w | C3w | C3w | F3w | C3w | D3w | G3w | C3w | C3w | C3w | C3w | F3w | C3w | G3w | C3w',
     melody:
       'E4q E4q E4h | E4q E4q E4h | E4q G4q C4q. D4e | E4w | ' +
       'F4q F4q F4q. F4e | F4q E4q E4q E4e E4e | E4q D4q D4q E4q | D4h G4h | ' +

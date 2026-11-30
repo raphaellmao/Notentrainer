@@ -3,7 +3,7 @@
 import { CLEFS, germanName, helmholtzName, frequency, noteFromMidi, parseNote, midiNumber, keyOf, asFlat } from './notes.js';
 import { Microphone } from './mic.js';
 import { SONGS } from './songs.js';
-import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor } from './score.js';
+import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats } from './score.js';
 import { importAbc } from './abc.js';
 import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
@@ -86,6 +86,7 @@ const ui = {
   sumAllRight: $('#sum-all-right'),
   sumUnlocked: $('#sum-unlocked'),
   again: $('#again'),
+  sumLines: $('#sum-lines'),
   overviewBtn: $('#overview-btn'),
   overviewList: $('#overview-list'),
   overviewBack: $('#overview-back'),
@@ -310,6 +311,8 @@ function closeOverview() {
 function startRound() {
   stopRhythm();
   clearTimeout(timer);
+  songOffset = 0;
+  lineFocus = null;
   trainer.configure(settings.mode, settings.level);
   ui.songbar.hidden = settings.level !== 'lieder';
   ui.otherSong.hidden = settings.level !== 'lieder';
@@ -330,6 +333,9 @@ let currentSong = null;
 let playbackUntil = 0; // während „Anhören“ zählt das Mikrofon nicht
 let playback = null; // Vorspielen läuft: { bus, timer, micWasOn }
 let micQueue = null; // im Mikrofon-Modus während der kurzen Sperre gehörte Note
+let lineFocus = null; // Zeile üben: Nummer der Zeile, sonst null (ganzes Lied)
+let songOffset = 0; // Nummer des ersten Ereignisses der Runde (beim Zeile-Üben > 0)
+const pos = () => songOffset + trainer.position; // Ereignis im Lied (für Markierung und Cursor)
 
 function showSongs() {
   stopRhythm();
@@ -359,20 +365,29 @@ const eventItem = (e) => ({
   notes: e.notes.length > 1 ? e.notes.map((n) => ({ clef: n.clef, note: n.note })) : undefined,
 });
 
-function startSong(song) {
+// line: nur diese Zeile üben (Nummer), sonst das ganze Lied
+function startSong(song, line = null) {
   stopPlayback();
   micQueue = null;
   currentSong = song;
   const hands = handsFor(song, settings.hands);
   songLayout = layoutScore(song, hands);
-  trainer.startSong(songEvents(song, hands).map(eventItem));
+  let events = songEvents(song, hands);
+  lineFocus = line !== null && songLayout.lines[line] ? line : null;
+  if (lineFocus !== null) {
+    const ids = new Set(songLayout.lines[lineFocus].notes.map((n) => n.index).filter((i) => i !== undefined));
+    events = events.filter((e) => ids.has(e.index));
+  }
+  songOffset = events[0]?.index ?? 0;
+  trainer.startSong(events.map(eventItem));
   seqStates = [];
   ui.hands.hidden = !song.left;
   ui.hands.value = settings.hands;
-  ui.songTitle.textContent = song.title;
+  ui.songTitle.textContent = lineFocus === null ? song.title : `${song.title} · Zeile ${lineFocus + 1} üben`;
+  document.body.dataset.line = lineFocus === null ? '' : String(lineFocus + 1);
   ui.songbar.hidden = false;
   setView('play');
-  drawSequence(trainer.position);
+  drawSequence(pos());
   ready();
 }
 
@@ -418,8 +433,19 @@ async function startRhythm() {
   piano.unlock();
   if (piano.ctx && piano.ctx.state !== 'running') await piano.ctx.resume().catch(() => {});
   const sched = schedule(currentSong, settings.rhythmTempo, handsFor(currentSong, settings.hands));
-  // Lied von vorn
-  startSong(currentSong);
+  if (lineFocus !== null) {
+    // nur die geübte Zeile: ab ihrem ersten Takt, ein Takt Einzählen wie sonst
+    const line = layoutScore(currentSong, handsFor(currentSong, settings.hands)).lines[lineFocus];
+    const measures = line.notes.map((n) => n.measure).concat(line.rests.map((r) => r.measure));
+    const first = Math.min(...measures);
+    const last = Math.max(...measures);
+    const barMs = sched.quarterMs * measureBeats(currentSong.time);
+    const ids = new Set(line.notes.map((n) => n.index).filter((i) => i !== undefined));
+    sched.notes = sched.notes.filter((n) => ids.has(n.index)).map((n) => ({ ...n, at: n.at - first * barMs }));
+    sched.totalMs = (last - first + 1) * barMs;
+  }
+  // Lied (bzw. Zeile) von vorn
+  startSong(currentSong, lineFocus);
   locked = false;
   const countInMs = sched.perBar * sched.beatMs;
   const leadMs = 250;
@@ -461,7 +487,7 @@ async function startRhythm() {
       rhythm.results.push({ timing: 'missed', delta: null, correct: false });
       rhythm.chordTiming = null;
       logNote(false, note.durMs);
-      seqStates[trainer.position] = 'wrong';
+      seqStates[pos()] = 'wrong';
       const res = trainer.skip();
       ui.feedback.className = 'feedback wrong';
       ui.feedback.innerHTML = `<span class="verdict">verpasst</span><span class="name">${germanName(res.item.note)}</span><span class="octave">${helmholtzName(res.item.note)}</span>`;
@@ -475,12 +501,12 @@ function advanceRhythm(done) {
   const { answered, total } = trainer.progress;
   ui.progress.style.width = `${(answered / total) * 100}%`;
   if (done || !trainer.advance()) {
-    drawSequence(trainer.sequence.length - 1);
+    drawSequence(songOffset + trainer.sequence.length - 1);
     finishRhythm();
     return;
   }
   ui.count.textContent = String(answered + 1);
-  drawSequence(trainer.position);
+  drawSequence(pos());
 }
 
 function answerInRhythm(tapped, at, source) {
@@ -505,7 +531,7 @@ function answerInRhythm(tapped, at, source) {
   rhythm.chordTiming = null;
   logNote(result.correct, note.durMs);
   rhythm.results.push({ timing: first.timing, delta: first.delta, correct: result.correct, source });
-  seqStates[trainer.position] = result.correct ? 'right' : 'wrong';
+  seqStates[pos()] = result.correct ? 'right' : 'wrong';
   const keysShown = marks;
   setTimeout(() => {
     if (marks === keysShown) {
@@ -597,9 +623,10 @@ function nextNote() {
 let seqStates = []; // je Note der Folge: 'right' | 'wrong' | undefined
 
 function nextSequence() {
+  songOffset = 0;
   trainer.nextSequence();
   seqStates = [];
-  drawSequence(trainer.position);
+  drawSequence(pos());
   ready();
 }
 
@@ -607,7 +634,7 @@ function drawSequence(current) {
   const seq = trainer.sequence;
   if (settings.level === 'lieder' && songLayout) {
     // Zeile mit der aktuellen Note (am Ende die letzte Zeile)
-    const target = Math.min(current, seq.length - 1);
+    const target = Math.min(current, songOffset + seq.length - 1);
     const li = Math.max(0, songLayout.lines.findIndex((l) => l.notes.some((n) => n.index === target)));
     ui.songLine.textContent = `Zeile ${li + 1}/${songLayout.lines.length}`;
     ui.staff.innerHTML = renderScoreLine(songLayout, li, { states: seqStates, current, label: `${currentSong.title}, Zeile ${li + 1}` });
@@ -624,7 +651,7 @@ function drawSequence(current) {
 function continueSequence(done) {
   if (done) return showSummary();
   if (trainer.advance()) {
-    drawSequence(trainer.position);
+    drawSequence(pos());
     ready();
     flushMicQueue();
   } else nextSequence();
@@ -1155,8 +1182,8 @@ function answer(tapped, at = performance.now(), source = 'touch') {
   ui.progress.style.width = `${(answered / total) * 100}%`;
   if (result.unlocked.length) showToast(`Neu dazu: ${noteList(result.unlocked)}`);
   if (trainer.isSequence) {
-    seqStates[trainer.position] = result.correct ? 'right' : 'wrong';
-    drawSequence(trainer.position);
+    seqStates[pos()] = result.correct ? 'right' : 'wrong';
+    drawSequence(pos());
     const lastOfSequence = trainer.position === trainer.sequence.length - 1;
     // im Fluss lesen: nach richtiger Note gleich weiter, am Ende der Folge kurz das Ergebnis zeigen
     const delay = !result.correct ? DELAY_WRONG : lastOfSequence ? DELAY_RIGHT + 300 : SEQ_DELAY_RIGHT;
@@ -1197,13 +1224,50 @@ function showSummary() {
     .join('');
   ui.sumWrongTitle.hidden = s.wrong.length === 0;
   ui.sumAllRight.hidden = s.wrong.length > 0;
+  renderLineChoices();
   setView('summary');
+}
+
+// Lieder: Zeilen mit Fehlern gezielt üben (und beim Zeile-Üben: nochmal, nächste, ganzes Lied)
+function lineErrors() {
+  const errors = new Map();
+  if (!songLayout) return errors;
+  songLayout.lines.forEach((line, li) => {
+    const wrong = new Set(line.notes.filter((n) => n.index !== undefined && seqStates[n.index] === 'wrong').map((n) => n.index)).size;
+    if (wrong) errors.set(li, wrong);
+  });
+  return errors;
+}
+
+function renderLineChoices() {
+  const box = ui.sumLines;
+  if (settings.level !== 'lieder' || !songLayout) {
+    box.hidden = true;
+    return;
+  }
+  const errors = lineErrors();
+  const button = (li, text) => `<button type="button" class="secondary line-btn" data-line="${li}">${text}</button>`;
+  let html = '';
+  if (lineFocus !== null) {
+    const next = lineFocus + 1 < songLayout.lines.length ? lineFocus + 1 : null;
+    html =
+      `<p><b>${errors.size ? 'Diese Zeile hat noch gehakt.' : `Zeile ${lineFocus + 1} sitzt!`}</b> „Nochmal“ übt sie noch einmal.</p>` +
+      (next !== null ? button(next, `Zeile ${next + 1} üben`) : '') +
+      button('all', 'Ganzes Lied');
+  } else if (errors.size) {
+    html =
+      '<p><b>Zeilen mit Fehlern gezielt üben:</b></p>' +
+      [...errors].map(([li, n]) => button(li, `Zeile ${li + 1} <span>(${n} ${n === 1 ? 'Fehler' : 'Fehler'})</span>`)).join('');
+  }
+  box.innerHTML = html;
+  box.hidden = !html;
 }
 
 // --- Eingaben ---
 
 ui.keyboard.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary || event.button > 0) return;
+  // weitere Finger nur bei Zusammenklängen (zwei Tasten gleichzeitig), sonst zählt nur der erste
+  if ((!event.isPrimary && !trainer.current?.notes) || event.button > 0) return;
   event.preventDefault();
   if (locked || !layout || !trainer.current) return;
   // Zeitpunkt des Antippens (für „Im Takt“) – timeStamp ist auf derselben Uhr wie performance.now()
@@ -1271,7 +1335,7 @@ $('#song-listen').addEventListener('click', playSong);
 ui.rhythmBtn.addEventListener('click', () => {
   if (rhythm) {
     stopRhythm();
-    startSong(currentSong);
+    startSong(currentSong, lineFocus);
   } else startRhythm();
 });
 ui.rhythmTempo.value = String(settings.rhythmTempo);
@@ -1286,7 +1350,7 @@ ui.hands.addEventListener('change', () => {
   saveSettings();
   stopRhythm();
   clearTimeout(timer);
-  if (currentSong) startSong(currentSong);
+  if (currentSong) startSong(currentSong, lineFocus);
   if (mic.active && settings.hands === 'both') showToast('Mit Mikrofon zählt bei Zusammenklängen schon ein erkannter Ton.');
 });
 
@@ -1296,7 +1360,13 @@ ui.sound.addEventListener('click', () => {
   syncControls();
 });
 
-ui.again.addEventListener('click', startRound);
+ui.again.addEventListener('click', () => (lineFocus !== null && currentSong ? startSong(currentSong, lineFocus) : startRound()));
+ui.sumLines.addEventListener('click', (event) => {
+  const b = event.target.closest('[data-line]');
+  if (!b || !currentSong) return;
+  const line = b.dataset.line === 'all' ? null : Number(b.dataset.line);
+  startSong(currentSong, line);
+});
 ui.micBtn.addEventListener('click', () => (mic.active ? stopMic() : startMic()));
 ui.overviewBtn.addEventListener('click', () => (document.body.dataset.view === 'overview' ? closeOverview() : showOverview()));
 ui.overviewBack.addEventListener('click', closeOverview);
