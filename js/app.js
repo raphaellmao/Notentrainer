@@ -1,6 +1,6 @@
 // App: verbindet Notendarstellung, Klaviatur, Übungslogik und Klang mit der Oberfläche.
 
-import { CLEFS, germanName, helmholtzName, frequency, noteFromMidi, parseNote, midiNumber, keyOf, asFlat } from './notes.js';
+import { CLEFS, germanName, helmholtzName, frequency, noteFromMidi, parseNote, midiNumber, keyOf, asFlat, sameKey, keyName } from './notes.js';
 import { Microphone } from './mic.js';
 import { SONGS } from './songs.js';
 import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats } from './score.js';
@@ -59,7 +59,7 @@ const allSongs = () => [...SONGS, ...userSongs];
 
 // Muss vor loadSettings() stehen: Stand es dahinter, scheiterte das Laden still (const noch nicht
 // angelegt) und die App startete bis Version 1.9.0 immer mit den Standard-Einstellungen.
-const LEVELS = ['aufbau', 1, 2, 'vorzeichen', 'folgen', 'lieder'];
+const LEVELS = ['aufbau', 1, 2, 'vorzeichen', 'tonarten', 'folgen', 'lieder'];
 const settings = loadSettings();
 const practice = loadHistory(storage); // Übungsverlauf je Tag
 function logNote(correct, ms) {
@@ -107,7 +107,7 @@ const ui = {
   otherSong: $('#other-song'),
 };
 
-const parseLevel = (value) => (['aufbau', 'vorzeichen', 'folgen', 'lieder'].includes(value) ? value : Number(value));
+const parseLevel = (value) => (['aufbau', 'vorzeichen', 'tonarten', 'folgen', 'lieder'].includes(value) ? value : Number(value));
 const STATUS_TEXT = { sitzt: 'sitzt', wackelt: 'wackelt', ueben: 'üben', neu: 'noch nicht geübt' };
 const seconds = (ms) => (ms / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -621,7 +621,10 @@ async function playSong() {
 
 function nextNote() {
   const item = trainer.next();
-  ui.staff.innerHTML = renderStaff(item.clef, item.note, { label: `Note im ${CLEFS[item.clef].name}` });
+  ui.staff.innerHTML = renderStaff(item.clef, item.note, {
+    key: item.key,
+    label: `Note im ${CLEFS[item.clef].name}${item.key ? `, Tonart ${keyName(item.key)}` : ''}`,
+  });
   ready();
 }
 
@@ -731,7 +734,11 @@ function showFeedback(result, tapped) {
     const octaveOff = (midiNumber(tapped) - midiNumber(item.note)) % 12 === 0;
     // schwarze Taste so benennen, wie die Aufgabe geschrieben ist (b-Note → b-Name)
     const shown = parseNote(item.note).flat ? asFlat(tapped) : tapped;
-    played = `<span class="played">${mic.active ? 'gespielt' : 'getippt'}: ${helmholtzName(shown)}${octaveOff ? ' – falsche Oktave' : ''}</span>`;
+    // Tonart vergessen? (Stammton statt des Tons, den die Tonart vorschreibt)
+    const { letter, octave } = parseNote(item.note);
+    const forgotKey = item.altered && sameKey(tapped, `${letter}${octave}`);
+    const why = forgotKey ? ` – in ${keyName(item.key)} wird ${germanName(`${letter}${octave}`)} zu ${germanName(item.note)}` : octaveOff ? ' – falsche Oktave' : '';
+    played = `<span class="played">${mic.active ? 'gespielt' : 'getippt'}: ${helmholtzName(shown)}${why}</span>`;
   }
   ui.feedback.className = `feedback ${correct ? 'right' : 'wrong'}`;
   ui.feedback.innerHTML =
@@ -1233,8 +1240,8 @@ function showSummary() {
   ui.sumWrong.innerHTML = s.wrong
     .map(
       (w) =>
-        `<figure>${renderStaff(w.clef, w.note, { label: `${helmholtzName(w.note)} im ${CLEFS[w.clef].name}` })}` +
-        `<figcaption><b>${germanName(w.note)}</b> ${helmholtzName(w.note)}${w.count > 1 ? ` <span>${w.count}×</span>` : ''}</figcaption></figure>`,
+        `<figure>${renderStaff(w.clef, w.note, { key: w.key, label: `${helmholtzName(w.note)} im ${CLEFS[w.clef].name}${w.key ? `, ${keyName(w.key)}` : ''}` })}` +
+        `<figcaption><b>${germanName(w.note)}</b> ${helmholtzName(w.note)}${w.key ? ` <span>${keyName(w.key)}</span>` : ''}${w.count > 1 ? ` <span>${w.count}×</span>` : ''}</figcaption></figure>`,
     )
     .join('');
   ui.sumWrongTitle.hidden = s.wrong.length === 0;

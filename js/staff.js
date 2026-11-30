@@ -1,7 +1,7 @@
 // Notendarstellung: Notensystem mit Schlüssel und einer ganzen Note als SVG.
 // Liefert SVG-Text (kein DOM nötig), damit sich die Positionen in Node testen lassen.
 
-import { CLEFS, staffStep, ledgerSteps, parseNote } from './notes.js';
+import { CLEFS, staffStep, ledgerSteps, parseNote, keyAccidentals, keySignatureNotes, keySignatureType } from './notes.js';
 import { CLEF_SHAPES, accidentalSvg } from './clefs.js';
 
 export const SPACE = 10; // Abstand zweier Notenlinien in SVG-Einheiten
@@ -112,22 +112,44 @@ export function renderSequence(clef, notes, { states = [], current = -1, label =
   );
 }
 
-export function renderStaff(clef, note, { label = 'Notensystem mit einer Note' } = {}) {
+// Einzelnote mit Tonart (Stufe „Tonarten“): Die Zeichen stehen wie im Notensatz der Lieder hinter dem
+// Schlüssel; das Blatt ist immer gleich breit (Platz für drei Zeichen), damit es beim Wechsel nicht springt.
+export const KEYED = {
+  width: 140,
+  keyX: 43, // erstes Zeichen (wie SCORE.clefArea + 3 im Liedsatz)
+  keyGap: 9,
+  noteX: 96,
+};
+
+export function renderStaff(clef, note, { label = 'Notensystem mit einer Note', key = 'C' } = {}) {
   const g = GEOMETRY;
   const L = staffLayout(clef, note);
+  const keyed = key !== 'C';
+  const width = keyed ? KEYED.width : g.width;
+  const noteX = keyed ? KEYED.noteX : L.noteX;
   const lines = L.lineYs
-    .map((y) => `<line class="staff-line" x1="${g.lineLeft}" y1="${y}" x2="${g.lineRight}" y2="${y}"/>`)
+    .map((y) => `<line class="staff-line" x1="${g.lineLeft}" y1="${y}" x2="${width - g.lineLeft}" y2="${y}"/>`)
     .join('');
   const ledgers = L.ledgerYs
-    .map((y) => `<line class="ledger-line" x1="${L.noteX - g.ledgerHalf}" y1="${y}" x2="${L.noteX + g.ledgerHalf}" y2="${y}"/>`)
+    .map((y) => `<line class="ledger-line" x1="${noteX - g.ledgerHalf}" y1="${y}" x2="${noteX + g.ledgerHalf}" y2="${y}"/>`)
     .join('');
+  const keySig = keySignatureNotes(clef, key)
+    .map((n, i) => accidentalSvg(keySignatureType(key), KEYED.keyX + i * KEYED.keyGap, stepY(staffStep(clef, n))).replace('class="accidental"', 'class="accidental key"'))
+    .join('');
+  // Vor der Note steht nur ein Zeichen, wenn sie von der Tonart abweicht
+  const { letter, accidental } = parseNote(note);
+  const fromKey = keyAccidentals(key)[letter] ?? '';
+  const own = accidental === fromKey ? '' : accidental ? accidentalSvg(accidental, noteX - 17, L.noteY) : accidentalSvg('n', noteX - 17, L.noteY);
+  const svgClass = keyed ? 'staff seq keyed' : 'staff';
+  const ratio = keyed ? ` style="--seq-ratio: ${width / g.height}"` : '';
   return (
-    `<svg class="staff" viewBox="0 0 ${g.width} ${g.height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">` +
+    `<svg class="${svgClass}" viewBox="0 0 ${width} ${g.height}"${ratio} xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">` +
     `<g class="staff-lines" stroke="currentColor" stroke-width="${g.lineWidth}">${lines}</g>` +
     `<g class="clef" data-clef="${clef}" transform="translate(${g.clefX} ${L.clefY}) scale(${SPACE})" fill="currentColor">${CLEF_SHAPES[clef]}</g>` +
+    keySig +
     `<g class="ledger-lines" stroke="currentColor" stroke-width="${g.ledgerWidth}">${ledgers}</g>` +
-    accidentalOf(note, L.noteX - 17, L.noteY) +
-    `<g class="note" data-note="${note}" transform="translate(${L.noteX} ${L.noteY})" fill="currentColor"><path fill-rule="evenodd" d="${WHOLE_NOTE}"/></g>` +
+    (keyed ? own : accidentalOf(note, L.noteX - 17, L.noteY)) +
+    `<g class="note" data-note="${note}" transform="translate(${noteX} ${L.noteY})" fill="currentColor"><path fill-rule="evenodd" d="${WHOLE_NOTE}"/></g>` +
     `</svg>`
   );
 }

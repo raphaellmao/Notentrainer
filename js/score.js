@@ -6,36 +6,12 @@
 // Noten werden mit ihrer tatsächlichen Tonhöhe geschrieben ("Bb4q", "F#4h"); ob vor der Note ein
 // Zeichen steht, ergibt sich aus Tonart und Takt (siehe accidentalsShown).
 
-import { CLEFS, staffStep, ledgerSteps, parseNote, midiNumber } from './notes.js';
+import { CLEFS, staffStep, ledgerSteps, parseNote, midiNumber, KEYS, keyAccidentals, keySignatureNotes, keySignatureType } from './notes.js';
 import { GEOMETRY, SPACE, stepY, WHOLE_NOTE } from './staff.js';
 import { CLEF_SHAPES, accidentalSvg } from './clefs.js';
 
-// Tonarten: Anzahl Kreuze bzw. b. Reihenfolge der Zeichen: Kreuze F C G D A E H, b: B E A D G C F
-export const KEYS = {
-  C: ['', 0], G: ['#', 1], D: ['#', 2], A: ['#', 3], E: ['#', 4], B: ['#', 5], 'F#': ['#', 6], 'C#': ['#', 7],
-  F: ['b', 1], Bb: ['b', 2], Eb: ['b', 3], Ab: ['b', 4], Db: ['b', 5], Gb: ['b', 6], Cb: ['b', 7],
-};
-const SHARP_ORDER = 'FCGDAEB';
-const FLAT_ORDER = 'BEADGCF';
-// Wo die Zeichen der Tonart im System stehen (übliche Lage)
-const KEY_POSITIONS = {
-  treble: { '#': ['F5', 'C5', 'G5', 'D5', 'A4', 'E5', 'B4'], b: ['B4', 'E5', 'A4', 'D5', 'G4', 'C5', 'F4'] },
-  bass: { '#': ['F3', 'C3', 'G3', 'D3', 'A2', 'E3', 'B2'], b: ['B2', 'E3', 'A2', 'D3', 'G2', 'C3', 'F2'] },
-};
-
-// Vorzeichen der Tonart je Stammton, z. B. G-Dur → { F: '#' }
-export function keyAccidentals(key = 'C') {
-  const [type, count] = KEYS[key];
-  const order = type === '#' ? SHARP_ORDER : FLAT_ORDER;
-  return Object.fromEntries([...order.slice(0, count)].map((letter) => [letter, type]));
-}
-
-// Noten, auf denen die Zeichen der Tonart stehen (für die Zeichnung am Zeilenanfang)
-export function keySignatureNotes(clef, key = 'C') {
-  const [type, count] = KEYS[key];
-  return count ? KEY_POSITIONS[clef][type].slice(0, count) : [];
-}
-export const keySignatureType = (key = 'C') => KEYS[key][0];
+// Tonarten stehen im Notenmodell (notes.js); hier weitergereicht für bestehende Importe
+export { KEYS, keyAccidentals, keySignatureNotes, keySignatureType };
 
 // Welches Zeichen steht vor jeder Note? Regeln wie im Notendruck: Die Tonart gilt immer; ein Zeichen
 // im Takt gilt für diese Note bis zum Taktstrich; Abweichungen bekommen ♯, ♭ oder das Auflösungszeichen ♮.

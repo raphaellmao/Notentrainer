@@ -406,6 +406,8 @@ body[data-view="overview"] .keys { display: none; }
   aspect-ratio: var(--seq-ratio);
   width: min(100cqw, calc(100cqh * var(--seq-ratio)), 820px);
 }
+/* Einzelnote mit Tonart: etwas breiter als das normale Blatt, gleich hoch */
+.paper svg.keyed { width: min(100cqw, calc(100cqh * var(--seq-ratio)), 700px); }
 .staff .cursor { fill: var(--accent); opacity: 0.14; }
 .staff .note.right { color: var(--right); }
 .staff .note.wrong { color: var(--wrong); }

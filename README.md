@@ -46,6 +46,10 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   bei der Erkennung heraus – auch bei einem stark verstimmten Klavier.
 - **Vorzeichen:** Stufe „Vorzeichen“ mit Kreuz und b (deutsche Namen: Cis … Ais, Des Es Ges As B); Fis und Ges sind dieselbe
   Taste. Lieder können eine Tonart haben (`key` in `js/songs.js`), die Vorzeichen setzt der Notensatz nach den üblichen Regeln.
+- **Tonarten:** Stufe „Tonarten“ – Einzelnoten mit Tonart-Vorzeichen am Zeilenanfang (G-, D-, A-, F-, B-, Es-Dur), die Note
+  selbst ohne Zeichen: f¹ in G-Dur wird als Fis gespielt. 60 % der Aufgaben sind Noten, die die Tonart verändert; die Statistik
+  zählt je Tonart getrennt (`treble:F#4@G`). Wer den Stammton spielt, bekommt den Hinweis „in G-Dur wird F zu Fis“.
+  Die Tonarten stehen jetzt im Notenmodell (`KEYS`, `keyAccidentals`, `keySignatureNotes`, `keyName` in `js/notes.js`).
 - **Lieder importieren:** In der Liederliste „Lied importieren (ABC-Noten)“ – ABC-Text einfügen oder .abc-Datei wählen
   (`js/abc.js`). Unterstützt Tonarten inkl. Moll, Vorzeichen, Pausen, Haltebögen, Wiederholungen mit 1./2. Ende;
   Akkorde (oberste Note), Vorschläge und Triolen werden mit Hinweis vereinfacht. Importierte Lieder liegen im Browser.

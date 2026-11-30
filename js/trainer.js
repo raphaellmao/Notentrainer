@@ -1,7 +1,7 @@
 // Übungslogik: Notenvorrat, adaptive Auswahl, Statistik pro Note, Runden, Aufbau mit Leitnoten.
 // Ohne DOM; Speicher (localStorage) und Zufall werden hereingereicht.
 
-import { levelNotes, diatonicIndex, parseNote, sameKey } from './notes.js';
+import { levelNotes, diatonicIndex, parseNote, sameKey, keyAccidentals } from './notes.js';
 
 export const ROUND_LENGTH = 20;
 export const STATS_KEY = 'notentrainer.statistik.v1';
@@ -24,7 +24,30 @@ export const AUFBAU_ORDER = {
 export const AUFBAU_START = 4;
 const AUFBAU_STEP = 2;
 
-export const itemKey = (item) => `${item.clef}:${item.note}`;
+// Statistik je Note; in der Stufe „Tonarten“ zusätzlich je Tonart (Fis in G-Dur ist eine andere Aufgabe als Fis mit ♯ davor)
+export const itemKey = (item) => `${item.clef}:${item.note}${item.key ? `@${item.key}` : ''}`;
+
+// Stufe „Tonarten“: Dur-Tonarten bis drei Vorzeichen (in Klavierschulen die ersten)
+export const KEY_LEVEL_KEYS = ['G', 'D', 'A', 'F', 'Bb', 'Eb'];
+const ALTERED_SHARE = 0.6; // so oft kommt eine Note dran, für die die Tonart ein Zeichen vorschreibt
+
+// Notenvorrat einer Tonart: Stammtöne von Stufe 1, so wie sie in der Tonart klingen (G-Dur: f¹ → fis¹).
+// altered: Die Tonart verändert diese Note – genau das soll geübt werden.
+export function keyNotes(clef, key) {
+  const acc = keyAccidentals(key);
+  return levelNotes(clef, 1).map((natural) => {
+    const { letter, octave } = parseNote(natural);
+    return acc[letter] ? { clef, key, note: `${letter}${acc[letter]}${octave}`, altered: true } : { clef, key, note: natural, altered: false };
+  });
+}
+
+// Auswahl in der Stufe „Tonarten“: meist eine Note, die die Tonart verändert, sonst eine unveränderte
+export function pickKeyItem(pool, stats, previous, rng = Math.random) {
+  const altered = pool.filter((it) => it.altered);
+  const plain = pool.filter((it) => !it.altered);
+  const from = rng() < ALTERED_SHARE ? altered : plain;
+  return pickNext(from.length ? from : pool, stats, previous, rng);
+}
 
 // Stufe 3 („folgen“): Notenfolgen aus dem vollen Vorrat von Stufe 2
 export const SEQUENCE_LENGTH = 5;
@@ -40,6 +63,7 @@ export function buildPool(mode, level, unlocked = {}) {
     if (level === 'vorzeichen') return accidentalNotes(clef);
     return levelNotes(clef, level === 'folgen' ? 2 : level);
   };
+  if (level === 'tonarten') return clefs.flatMap((clef) => KEY_LEVEL_KEYS.flatMap((key) => keyNotes(clef, key)));
   return clefs.flatMap((clef) => notes(clef).map((note) => ({ clef, note })));
 }
 
@@ -129,9 +153,11 @@ export function noteWeight(stat, avgMs) {
   return 1 + 5 * stat.emaErr + 2 * Math.min(1.5, Math.max(0, slowness));
 }
 
-// Nächste Note, gewichtet zufällig – nie dieselbe Note zweimal hintereinander.
+// Nächste Note, gewichtet zufällig – nie dieselbe Note zweimal hintereinander (auch nicht dieselbe Linie
+// in einer anderen Tonart: f¹ in G-Dur nach f¹ in C-Dur sähe gleich aus).
 export function pickNext(pool, stats, previous, rng = Math.random) {
-  let candidates = previous ? pool.filter((it) => it.note !== previous.note) : pool;
+  const line = (it) => `${it.clef}:${parseNote(it.note).letter}${parseNote(it.note).octave}`;
+  let candidates = previous ? pool.filter((it) => it.note !== previous.note && !(it.key && previous.key && line(it) === line(previous))) : pool;
   if (!candidates.length) candidates = pool;
   const seen = pool.map((it) => stats[itemKey(it)]).filter((s) => s && s.attempts);
   const avgMs = seen.length ? seen.reduce((sum, s) => sum + s.emaMs, 0) / seen.length : 0;
@@ -249,7 +275,8 @@ export class Trainer {
   }
 
   next() {
-    this.current = pickNext(this.pool, this.stats, this.previous, this.rng);
+    const pick = this.level === 'tonarten' ? pickKeyItem : pickNext;
+    this.current = pick(this.pool, this.stats, this.previous, this.rng);
     this.previous = this.current;
     return this.current;
   }
