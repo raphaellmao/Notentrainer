@@ -5,7 +5,7 @@ import { Microphone } from './mic.js';
 import { SONGS } from './songs.js';
 import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats } from './score.js';
 import { importAbc } from './abc.js';
-import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift } from './rhythm.js';
+import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift, TEMPI, tempoAdvice, tempoLabel } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
 import { renderStaff, renderSequence } from './staff.js';
 import { keyboardLayout, keyAtClientPoint, renderKeyboard } from './keyboard.js';
@@ -95,6 +95,7 @@ const ui = {
   sumRhythm: $('#sum-rhythm'),
   sumRhythmBox: $('#sum-rhythm-box'),
   sumRhythmHint: $('#sum-rhythm-hint'),
+  sumTempo: $('#sum-tempo'),
   rhythmBtn: $('#rhythm-btn'),
   rhythmTempo: $('#rhythm-tempo'),
   songListen: $('#song-listen'),
@@ -129,7 +130,7 @@ function loadSettings() {
       // gemessene Stimmung des Klaviers; nur plausible Werte (etwa ±1 Halbton um 440 Hz)
       refA: Number.isFinite(saved.refA) && saved.refA > 410 && saved.refA < 470 ? saved.refA : fallback.refA,
       song: allSongs().some((x) => x.id === saved.song) ? saved.song : fallback.song,
-      rhythmTempo: [0.6, 0.8, 1].includes(saved.rhythmTempo) ? saved.rhythmTempo : fallback.rhythmTempo,
+      rhythmTempo: TEMPI.includes(saved.rhythmTempo) ? saved.rhythmTempo : fallback.rhythmTempo,
       // Takt-Abgleich: gemessene Verzögerung beim Tippen bzw. über das Mikrofon (ms)
       rhythmOffset: cleanOffsets(saved.rhythmOffset),
       // Lieder mit Begleitung: welche Hand spielt
@@ -550,7 +551,13 @@ function answerInRhythm(tapped, at, source) {
 
 function finishRhythm() {
   if (!rhythm) return;
-  lastRhythm = { ...summarizeRhythm(rhythm.results), shift: systematicShift(rhythm.results, rhythm.sched.quarterMs) };
+  lastRhythm = {
+    ...summarizeRhythm(rhythm.results),
+    shift: systematicShift(rhythm.results, rhythm.sched.quarterMs),
+    correct: rhythm.results.filter((r) => r.correct).length,
+    factor: settings.rhythmTempo,
+    bpm: Math.round(60000 / rhythm.sched.quarterMs),
+  };
   stopRhythm();
   locked = true;
   timer = setTimeout(showSummary, 900);
@@ -1207,7 +1214,15 @@ function showSummary() {
       : '';
     ui.sumRhythm.textContent =
       `Im Takt: ${r.ok} von ${r.total} · ${r.early} zu früh · ${r.late} zu spät · ${r.missed} verpasst` +
-      (r.total - r.missed ? ` · Abweichung im Schnitt ${r.avgAbsMs} ms` : '');
+      (r.total - r.missed ? ` · Abweichung im Schnitt ${r.avgAbsMs} ms` : '') +
+      ` · Tempo ${tempoLabel(r.factor)} (♩ = ${r.bpm})`;
+    // Tempo steigern wie beim Üben mit Metronom
+    const advice = tempoAdvice(r, r.factor);
+    ui.sumTempo.hidden = !advice;
+    ui.sumTempo.innerHTML = advice
+      ? `<p>${advice.faster ? 'Sauber im Takt – bereit für mehr Tempo?' : 'Noch etwas langsamer üben, bis es sitzt.'}</p>` +
+        `<button type="button" class="secondary" data-tempo="${advice.factor}">${advice.faster ? 'Schneller' : 'Langsamer'}: ${tempoLabel(advice.factor)} im Takt</button>`
+      : '';
     lastRhythm = null;
   }
   ui.sumScore.textContent = `${s.correct}/${s.total}`;
@@ -1345,6 +1360,16 @@ ui.rhythmTempo.addEventListener('change', () => {
   if (rhythm) startRhythm();
 });
 ui.otherSong.addEventListener('click', showSongs);
+// Empfehlung aus der Auswertung: neues Tempo übernehmen und gleich wieder im Takt spielen
+ui.sumTempo.addEventListener('click', (event) => {
+  const b = event.target.closest('[data-tempo]');
+  if (!b || !currentSong) return;
+  settings.rhythmTempo = Number(b.dataset.tempo);
+  ui.rhythmTempo.value = String(settings.rhythmTempo);
+  saveSettings();
+  startSong(currentSong, lineFocus);
+  startRhythm();
+});
 ui.hands.addEventListener('change', () => {
   settings.hands = ui.hands.value;
   saveSettings();

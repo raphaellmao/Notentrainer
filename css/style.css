@@ -594,6 +594,9 @@ body[data-rhythm="on"] #song-listen { visibility: hidden; }
 .rhythm-sum { margin: 16px auto 0; max-width: 44ch; font-size: 16px; font-weight: 600; }
 .rhythm-sum p { margin: 0 0 4px; }
 .rhythm-sum .rhythm-hint { font-weight: 400; font-size: 15px; color: var(--muted); }
+.tempo-advice { margin: 8px 0 4px; }
+.tempo-advice p { margin: 0 0 6px; font-weight: 400; font-size: 15px; }
+.tempo-advice .secondary { border: 0; padding: 8px 14px; font-size: 15px; }
 .sync-link { margin-top: 14px; }
 
 /* --- Zeile üben --- */

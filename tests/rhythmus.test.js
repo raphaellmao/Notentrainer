@@ -114,3 +114,26 @@ test('Hinweis auf Verzögerung nur bei gleichmäßiger Verschiebung', () => {
   assert.equal(systematicShift(fine, 600), 0);
   assert.equal(systematicShift(late.slice(0, 4), 600), 0);
 });
+
+import { TEMPI, tempoAdvice, tempoLabel } from '../js/rhythm.js';
+
+test('Tempo-Stufen: 50 bis 120 %, die alten Stufen (60/80/100 %) sind dabei', () => {
+  for (const f of [0.6, 0.8, 1]) assert.ok(TEMPI.includes(f));
+  assert.equal(TEMPI[0], 0.5);
+  assert.equal(TEMPI.at(-1), 1.2);
+  assert.equal(tempoLabel(0.8), '80 %');
+  assert.equal(tempoLabel(1.1), '110 %');
+});
+
+test('Tempo-Empfehlung: schneller nur wenn fast alles im Takt und richtig, langsamer bei vielen Fehlern', () => {
+  assert.deepEqual(tempoAdvice({ ok: 26, total: 27, correct: 27 }, 0.8), { factor: 0.9, faster: true });
+  assert.deepEqual(tempoAdvice({ ok: 23, total: 27, correct: 26 }, 0.8), { factor: 0.9, faster: true }); // 85 % im Takt
+  assert.equal(tempoAdvice({ ok: 22, total: 27, correct: 27 }, 0.8), null); // 81 % – noch üben
+  assert.equal(tempoAdvice({ ok: 27, total: 27, correct: 24 }, 0.8), null); // im Takt, aber 3 falsch
+  assert.deepEqual(tempoAdvice({ ok: 10, total: 27, correct: 25 }, 0.8), { factor: 0.7, faster: false });
+  assert.deepEqual(tempoAdvice({ ok: 20, total: 27, correct: 15 }, 1), { factor: 0.9, faster: false });
+  assert.equal(tempoAdvice({ ok: 27, total: 27, correct: 27 }, 1.2), null); // schneller geht nicht
+  assert.equal(tempoAdvice({ ok: 2, total: 27, correct: 5 }, 0.5), null); // langsamer geht nicht
+  assert.equal(tempoAdvice({ ok: 0, total: 0, correct: 0 }, 0.8), null);
+  assert.equal(tempoAdvice({ ok: 27, total: 27, correct: 27 }, 0.75), null); // unbekannte Stufe
+});

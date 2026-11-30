@@ -49,6 +49,23 @@ export function summarizeRhythm(results) {
 
 export const TIMING_TEXT = { ok: 'im Takt', early: 'zu früh', late: 'zu spät', missed: 'verpasst' };
 
+// Tempo in Stufen (Anteil am Originaltempo des Lieds)
+export const TEMPI = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2];
+export const tempoLabel = (factor) => `${Math.round(factor * 100)} %`;
+
+// Nach einer Runde im Takt: Tempo-Empfehlung wie beim Üben mit Metronom – schneller, wenn fast alles
+// im Takt und richtig war; langsamer, wenn weniger als die Hälfte im Takt war oder viele Töne falsch.
+// { ok, total, correct }: Ergebnis der Runde; factor: gespieltes Tempo. → { factor, faster } oder null
+export function tempoAdvice({ ok, total, correct }, factor) {
+  const i = TEMPI.indexOf(factor);
+  if (!total || i < 0) return null;
+  const inTime = ok / total;
+  const right = correct / total;
+  if (inTime >= 0.85 && right >= 0.9 && i < TEMPI.length - 1) return { factor: TEMPI[i + 1], faster: true };
+  if ((inTime < 0.5 || right < 0.6) && i > 0) return { factor: TEMPI[i - 1], faster: false };
+  return null;
+}
+
 // --- Takt-Abgleich ---
 // Lautsprecher (vor allem Bluetooth), Touchscreen und Mikrofon verzögern unterschiedlich stark. Der Nutzer
 // tippt bzw. spielt zu gleichmäßigen Klicks; die typische Abweichung wird später von jeder Wertung abgezogen.

@@ -17,7 +17,10 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
 
 - **Stufe 4 (Lieder):** ganze Lieder mit Rhythmus (Ganze, Halbe, Viertel, Achtel, Punktierungen), Zeile für Zeile spielen,
   mit „Anhören“. Liederbuch in `js/songs.js` – nur gemeinfreie Melodien, Notensatz in `js/score.js`.
-- **Im Takt spielen (Lieder):** Metronom zählt einen Takt ein, dann läuft das Lied im gewählten Tempo (langsam/mittel/normal).
+- **Im Takt spielen (Lieder):** Metronom zählt einen Takt ein, dann läuft das Lied im gewählten Tempo (50–120 % des
+  Originaltempos). Die Auswertung nennt das Tempo (♩ = …) und empfiehlt wie beim Üben mit Metronom die nächste Stufe:
+  schneller bei mindestens 85 % im Takt und 90 % richtig, langsamer bei weniger als der Hälfte im Takt oder vielen
+  Fehlern – ein Tipp übernimmt das Tempo und startet sofort.
   Jede Note wird nach Taste und Zeitpunkt bewertet (im Takt / zu früh / zu spät / verpasst), mit Mikrofon zählt der
   Zeitpunkt des Anschlags (`js/rhythm.js`). Das Metronom klickt mit kurzem Rauschen statt mit einem Ton, damit es
   beim Spielen mit Mikrofon keine Klaviertöne überdeckt.

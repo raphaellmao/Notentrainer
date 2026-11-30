@@ -73,10 +73,15 @@
         <div class="songbar-actions">
           <button type="button" class="link-btn" id="song-listen">▶ Anhören</button>
           <button type="button" class="rhythm-btn" id="rhythm-btn">♩ Im Takt<span class="long"> spielen</span></button>
-          <select id="rhythm-tempo" aria-label="Tempo">
-            <option value="0.6">langsam</option>
-            <option value="0.8">mittel</option>
-            <option value="1">normal</option>
+          <select id="rhythm-tempo" aria-label="Tempo (Anteil am Originaltempo)">
+            <option value="0.5">50 %</option>
+            <option value="0.6">60 %</option>
+            <option value="0.7">70 %</option>
+            <option value="0.8">80 %</option>
+            <option value="0.9">90 %</option>
+            <option value="1">100 %</option>
+            <option value="1.1">110 %</option>
+            <option value="1.2">120 %</option>
           </select>
         </div>
       </div>
@@ -98,6 +103,7 @@
       <div class="rhythm-sum" id="sum-rhythm-box" hidden>
         <p id="sum-rhythm"></p>
         <p class="rhythm-hint" id="sum-rhythm-hint" hidden></p>
+        <div class="tempo-advice" id="sum-tempo" hidden></div>
         <button type="button" class="link-btn" data-action="sync">Takt-Abgleich</button>
       </div>
       <button type="button" class="primary" id="again">Nochmal</button>
