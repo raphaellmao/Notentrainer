@@ -20,6 +20,11 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
   Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
   (Petzold, nur Oberstimme); mit Auftakt: Happy Birthday (F-Dur), We Wish You a Merry Christmas (G-Dur), Für Elise (Anfang, 3/8).
+- **Warte-Modus am Klavier:** Ist das Mikrofon an, bleibt die App bei einer falschen Note stehen („Nochmal – gespielt: …“,
+  Taste kurz rot), bis die richtige kommt; ab dem zweiten Fehlversuch zeigt die Klaviatur die richtige Taste grün. Die Note
+  zählt einmal als Fehler (Statistik und Verlauf beim ersten Fehlversuch, `trainer.miss`; die spätere richtige Antwort
+  liefert `afterMiss` und zählt in der Runde als Fehler). Pausen nach richtigen Noten sind mit Mikrofon kürzer (150 ms in
+  Folgen/Liedern, 400 ms bei Einzelnoten). „Im Takt“ und Tippen ohne Mikrofon bleiben wie bisher.
 - **Abschnitt üben:** Knopf „Takte“ in der Liedleiste → „Takt [von] bis [bis] · Üben“: nur diese Takte, auch im Takt
   (ab dem ersten Takt des Abschnitts, nach den echten Taktanfängen). Auswertung: „sitzt!“ bzw. „hat noch gehakt“, „Nochmal“,
   „Weiter: nächster gleich langer Abschnitt“, „Ganzes Lied“. Intern ist ein Abschnitt `focus = { from, to }` (Takte ab 0);

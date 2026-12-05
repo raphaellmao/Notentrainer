@@ -20,6 +20,12 @@ const SETTINGS_KEY = 'notentrainer.einstellungen.v1';
 const DELAY_RIGHT = 600; // ms bis zur nächsten Note nach richtiger Antwort
 const DELAY_WRONG = 1500; // … nach falscher Antwort
 const SEQ_DELAY_RIGHT = 300; // in Notenfolgen: nach richtiger Note gleich zur nächsten
+// Am Klavier (Mikrofon an): kürzere Pausen, damit man im Fluss weiterspielen kann – und Warte-Modus:
+// eine falsche Note hält die Aufgabe an, bis die richtige kommt (keine Lösung, kein Weiterspringen)
+const MIC_DELAY_RIGHT = 400;
+const MIC_SEQ_DELAY_RIGHT = 150;
+const MISS_LOCK = 250; // so lange nach einer falschen Note keine weitere Eingabe (Nachklang)
+const HINT_AFTER = 2; // ab dem zweiten Fehlversuch zeigt die Klaviatur die richtige Taste
 
 const storage = (() => {
   try {
@@ -31,7 +37,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.23.0';
+const APP_VERSION = '1.24.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -1245,12 +1251,22 @@ function answer(tapped, at = performance.now(), source = 'touch') {
   locked = true;
   // im Mikrofon-Modus kein eigener Ton – sonst hört sich die App selbst
   if (settings.sound && !mic.active) piano.play(frequency(tapped));
+  // Warte-Modus am Klavier: falsche Note → stehen bleiben, bis die richtige kommt
+  if (mic.active) {
+    const m = trainer.miss(tapped, performance.now() - shownAt);
+    if (m?.ignored) {
+      locked = false;
+      return;
+    }
+    if (m?.miss) return showMiss(m, tapped);
+  }
   const result = trainer.answer(tapped, performance.now() - shownAt, { anyOf: !!chordByMic });
   if (result.ignored) {
     locked = false;
     return;
   }
-  if (!result.partial) logNote(result.correct, performance.now() - shownAt);
+  // nach Fehlversuchen ist der Fehler schon im Verlauf – nicht nochmal zählen
+  if (!result.partial && !result.afterMiss) logNote(result.correct, performance.now() - shownAt);
   marks = marksFor(result, tapped);
   drawKeyboard();
   if (result.partial) {
@@ -1263,15 +1279,39 @@ function answer(tapped, at = performance.now(), source = 'touch') {
   ui.progress.style.width = `${(answered / total) * 100}%`;
   if (result.unlocked.length) showToast(`Neu dazu: ${noteList(result.unlocked)}`);
   if (trainer.isSequence) {
-    seqStates[pos()] = result.correct ? 'right' : 'wrong';
+    // nach Fehlversuchen bleibt die Note rot markiert (sie war ein Fehler), auch wenn es jetzt weitergeht
+    seqStates[pos()] = result.correct && !result.afterMiss ? 'right' : 'wrong';
     drawSequence(pos());
     const lastOfSequence = trainer.position === trainer.sequence.length - 1;
     // im Fluss lesen: nach richtiger Note gleich weiter, am Ende der Folge kurz das Ergebnis zeigen
-    const delay = !result.correct ? DELAY_WRONG : lastOfSequence ? DELAY_RIGHT + 300 : SEQ_DELAY_RIGHT;
+    const quick = mic.active ? MIC_SEQ_DELAY_RIGHT : SEQ_DELAY_RIGHT;
+    const delay = !result.correct ? DELAY_WRONG : lastOfSequence ? DELAY_RIGHT + 300 : quick;
     timer = setTimeout(() => continueSequence(result.done), delay);
     return;
   }
-  timer = setTimeout(result.done ? showSummary : nextNote, result.correct ? DELAY_RIGHT : DELAY_WRONG);
+  timer = setTimeout(result.done ? showSummary : nextNote, result.correct ? (mic.active ? MIC_DELAY_RIGHT : DELAY_RIGHT) : DELAY_WRONG);
+}
+
+// Warte-Modus: falsche Taste kurz rot, „Nochmal“, die Aufgabe bleibt. Ab dem zweiten Fehlversuch zeigt die
+// Klaviatur die richtige Taste (grün). Der Fehler zählt einmal (Statistik und Verlauf beim ersten Versuch).
+function showMiss({ tries, item }, tapped) {
+  if (tries === 1) logNote(false, performance.now() - shownAt);
+  const targets = item.notes?.length > 1 ? (trainer.pending ?? item.notes) : [item];
+  const hint = tries >= HINT_AFTER ? Object.fromEntries(targets.map((n) => [keyOf(n.note), 'right'])) : {};
+  const kept = Object.fromEntries(Object.entries(marks).filter(([, v]) => v === 'right')); // Teiltreffer im Akkord bleiben grün
+  marks = { ...kept, ...hint, [tapped]: 'wrong' };
+  drawKeyboard();
+  const shown = parseNote(item.note).flat ? asFlat(tapped) : tapped;
+  ui.feedback.className = 'feedback wrong miss';
+  ui.feedback.innerHTML =
+    `<span class="verdict">Nochmal</span>` +
+    `<span class="played">gespielt: ${helmholtzName(shown)}${tries >= HINT_AFTER ? ' – die grüne Taste ist richtig' : ''}</span>`;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    marks = { ...kept, ...hint }; // rote Taste wieder aus, Tipp bleibt
+    drawKeyboard();
+    locked = false;
+  }, MISS_LOCK);
 }
 
 function showSummary() {
