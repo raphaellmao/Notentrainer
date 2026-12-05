@@ -30,6 +30,9 @@ const storage = (() => {
 })();
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
+// Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
+const APP_VERSION = '1.22.1';
+
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
 function loadUserSongs() {
@@ -406,7 +409,12 @@ function runImport(text) {
   }
   // Ein Import-Link (z. B. in die installierte App eingefügt) enthält den ABC-Text
   try {
-    text = abcFromLink(text) ?? text;
+    const fromLink = abcFromLink(text);
+    // sieht aus wie ein Link auf die App, ist aber keiner, den wir lesen können (z. B. nur teilweise kopiert)
+    if (!fromLink && /notentrainer|lied=|%23lied/i.test(text) && !/^\s*[XK]:/m.test(text)) {
+      throw new Error('Link nicht erkannt – bitte den ganzen Link kopieren (er ist sehr lang) und hier einfügen.');
+    }
+    text = fromLink ?? text;
   } catch (err) {
     out.innerHTML = `<p class="import-error">✗ ${escapeHtml(err.message)}</p>`;
     return;
@@ -1494,6 +1502,7 @@ new ResizeObserver(() => drawKeyboard()).observe(ui.keyboard);
 
 syncControls();
 startRound();
+$('#app-version').textContent = `Notentrainer, Version ${APP_VERSION}`;
 openImportLink();
 
 // App über einen Import-Link geöffnet (…/Notentrainer/#lied=…): nicht still importieren, sondern das

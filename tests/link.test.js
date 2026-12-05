@@ -37,6 +37,13 @@ test('Link wird auch erkannt, wenn er in einem Text steht oder ein Mailprogramm 
   assert.equal(abcFromLink(wrapped), compactAbc(ABC), 'Text direkt nach dem Link stört nicht');
   assert.equal(abcFromLink(`${link}Viel`), compactAbc(ABC), 'auch ohne Leerzeichen dahinter');
   assert.equal(abcFromLink('#lied=' + link.split('#lied=')[1]), compactAbc(ABC), 'nur der Teil hinter #');
+  // beim Kopieren verändert: # = . als %23 %3D %2E, ohne https://, nur der Datenteil
+  const data = link.split('#lied=')[1];
+  assert.equal(abcFromLink(link.replace('#', '%23')), compactAbc(ABC), '%23 statt #');
+  assert.equal(abcFromLink(link.replace('#lied=', '%23lied%3D').replace(/\.(?=[^.]*$)/, '%2E')), compactAbc(ABC), 'alles %-kodiert');
+  assert.equal(abcFromLink(link.replace('https://', '')), compactAbc(ABC));
+  assert.equal(abcFromLink(data), compactAbc(ABC), 'nur der Datenteil');
+  assert.equal(abcFromLink(`  ${data}\n`), compactAbc(ABC));
   // eine alte Adresse mit # wird ersetzt
   assert.ok(songLink(ABC, `${BASE}#alt`).startsWith(`${BASE}#lied=`));
 });
@@ -52,4 +59,12 @@ test('Kein Link → null; kaputter oder fremder Link → verständlicher Fehler'
   const ffData = Buffer.from([0xff, 0xfe, 0xfd]).toString('base64url');
   const ff = `#lied=${ffData.length}.${ffData}`;
   assert.throws(() => abcFromLink(ff), /beschädigt/, 'kein gültiges UTF-8');
+});
+
+import { readFileSync } from 'node:fs';
+
+test('Versionsnummer in der App gleich der des Service Workers', () => {
+  const app = /const APP_VERSION = '([\d.]+)'/.exec(readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'))[1];
+  const sw = /const VERSION = '([\d.]+)'/.exec(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'))[1];
+  assert.equal(app, sw);
 });

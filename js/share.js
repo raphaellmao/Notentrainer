@@ -36,9 +36,13 @@ export function songLink(abc, base) {
 // Text mit einem Import-Link (ganze Adresse, nur der Teil hinter #, auch mit Zeilenumbrüchen aus Mails)
 // → ABC-Text; null, wenn kein Link darin ist; Fehler, wenn der Link kaputt ist.
 export function abcFromLink(text) {
-  const m = new RegExp(`#${LINK_PARAM}=(\\d+)\\.([A-Za-z0-9_\\-\\s]+)`).exec(String(text));
+  // Manche Apps kodieren beim Kopieren # = . als %23 %3D %2E – zurückverwandeln
+  const t = String(text).replace(/%23/gi, '#').replace(/%3D/gi, '=').replace(/%2E/gi, '.');
+  const m =
+    new RegExp(`(?:#|\\b)${LINK_PARAM}=(\\d+)\\.([A-Za-z0-9_\\-\\s]+)`).exec(t) ??
+    /^\s*(\d+)\.([A-Za-z0-9_-][A-Za-z0-9_\-\s]*)$/.exec(t); // nur der Datenteil „1838.WDox…“
   if (!m) {
-    if (String(text).includes(`#${LINK_PARAM}=`)) throw new Error('Der Link ist beschädigt (vielleicht nicht vollständig kopiert).');
+    if (new RegExp(`${LINK_PARAM}=`).test(t)) throw new Error('Der Link ist beschädigt (vielleicht nicht vollständig kopiert).');
     return null;
   }
   const length = Number(m[1]);
