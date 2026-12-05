@@ -21,6 +21,28 @@ export const SONGS = [
       'F4q F4q F4q F4q | E4h E4h | D4q D4q D4q D4q | C4w',
   },
   {
+    id: 'hotcrossbuns',
+    title: 'Hot Cross Buns',
+    origin: 'Englisches Kinderlied – nur drei Töne',
+    time: [4, 4],
+    tempo: 100,
+    lyrics: 'Hot cross buns, hot cross buns, one a pen-ny, two a pen-ny, hot cross buns.',
+    left: 'C3w | C3w | C3h G3h | C3w',
+    melody: 'E4q D4q C4h | E4q D4q C4h | C4e C4e C4e C4e D4e D4e D4e D4e | E4q D4q C4h',
+  },
+  {
+    id: 'mary',
+    title: 'Mary Had a Little Lamb',
+    origin: 'Kinderlied aus den USA (um 1830)',
+    time: [4, 4],
+    tempo: 100,
+    lyrics: 'Ma-ry had a lit-tle lamb, lit-tle lamb, lit-tle lamb, Ma-ry had a lit-tle lamb, its fleece was white as snow.',
+    left: 'C3w | C3w | G3w | C3w | C3w | C3w | G3w | C3w',
+    melody:
+      'E4q D4q C4q D4q | E4q E4q E4h | D4q D4q D4h | E4q G4q G4h | ' +
+      'E4q D4q C4q D4q | E4q E4q E4q E4q | D4q D4q E4q D4q | C4w',
+  },
+  {
     id: 'weihnachtsmann',
     title: 'Morgen kommt der Weihnachtsmann',
     origin: 'Volkslied (Melodie: „Ah! vous dirai-je, maman“)',
@@ -47,6 +69,23 @@ export const SONGS = [
       'G4q E4q E4h | F4q D4q D4h | C4q E4q G4q G4q | C4w',
   },
   {
+    id: 'auclair',
+    title: 'Au clair de la lune',
+    origin: 'Französisches Volkslied, G-Dur mit einem ♯',
+    time: [4, 4],
+    key: 'G',
+    tempo: 100,
+    lyrics: "Au clair de la lu-ne, mon a-mi Pier-rot, prê-te-moi ta plu-me pour é-crire un mot. Ma chan-delle est mor-te, je n'ai plus de feu; ou-vre-moi ta por-te pour l'a-mour de Dieu.",
+    left:
+      'G3w | G3h D3h | G3h D3h | G3w | G3w | G3h D3h | G3h D3h | G3w | ' +
+      'D3w | C3w | D3w | D3w | G3w | G3h D3h | G3h D3h | G3w',
+    melody:
+      'G4q G4q G4q A4q | B4h A4h | G4q B4q A4q A4q | G4w | ' +
+      'G4q G4q G4q A4q | B4h A4h | G4q B4q A4q A4q | G4w | ' +
+      'A4q A4q A4q A4q | E4h E4h | A4q G4q F#4q E4q | D4w | ' +
+      'G4q G4q G4q A4q | B4h A4h | G4q B4q A4q A4q | G4w',
+  },
+  {
     id: 'jakob',
     title: 'Bruder Jakob',
     origin: 'Volkslied (Kanon), F-Dur mit einem b',
@@ -58,6 +97,31 @@ export const SONGS = [
     melody:
       'F4q G4q A4q F4q | F4q G4q A4q F4q | A4q Bb4q C5h | A4q Bb4q C5h | ' +
       'C5e D5e C5e Bb4e A4q F4q | C5e D5e C5e Bb4e A4q F4q | F4q C4q F4h | F4q C4q F4h',
+  },
+  {
+    id: 'rowboat',
+    title: 'Row, Row, Row Your Boat',
+    origin: 'Englischer Kanon (19. Jh.) – im 6/8-Takt',
+    time: [6, 8],
+    tempo: 120,
+    lyrics: 'Row, row, row your boat, gent-ly down the stream, mer-ri-ly, mer-ri-ly, mer-ri-ly, mer-ri-ly, life is but a dream.',
+    left: 'C3h. | C3h. | C3h. | C3h. | C3h. | C3h. | G3h. | C3h.',
+    melody:
+      'C4q. C4q. | C4q D4e E4q. | E4q D4e E4q F4e | G4h. | ' +
+      'C5e C5e C5e G4e G4e G4e | E4e E4e E4e C4e C4e C4e | G4q F4e E4q D4e | C4h.',
+  },
+  {
+    id: 'yankeedoodle',
+    title: 'Yankee Doodle',
+    origin: 'Amerikanisches Volkslied (18. Jh.), G-Dur mit einem ♯',
+    time: [4, 4],
+    key: 'G',
+    tempo: 110,
+    lyrics: 'Yan-kee Doo-dle went to town a-ri-ding on a po-ny, stuck a fea-ther in his cap and called it ma-ca-ro-ni.',
+    left: 'G3w | G3h D3h | G3w | G3h D3h | G3w | C3h G3h | D3w | G3w',
+    melody:
+      'G4q G4q A4q B4q | G4q B4q A4q D4q | G4q G4q A4q B4q | G4h F#4h | ' +
+      'G4q G4q A4q B4q | C5q B4q A4q G4q | F#4q D4q E4q F#4q | G4h G4h',
   },
   {
     id: 'jinglebells',
@@ -85,5 +149,18 @@ export const SONGS = [
       'E5q E5q F5q G5q | G5q F5q E5q D5q | C5q C5q D5q E5q | D5q. C5e C5h | ' +
       'D5q D5q E5q C5q | D5q E5e F5e E5q C5q | D5q E5e F5e E5q D5q | C5q D5q G4h | ' +
       'E5q E5q F5q G5q | G5q F5q E5q D5q | C5q C5q D5q E5q | D5q. C5e C5h',
+  },
+  {
+    id: 'menuett',
+    title: 'Menuett in G-Dur',
+    origin: 'Christian Petzold, Notenbüchlein für Anna Magdalena Bach (1725), Oberstimme',
+    time: [3, 4],
+    key: 'G',
+    tempo: 100,
+    melody:
+      'D5q G4e A4e B4e C5e | D5q G4q G4q | E5q C5e D5e E5e F#5e | G5q G4q G4q | ' +
+      'C5q D5e C5e B4e A4e | B4q C5e B4e A4e G4e | F#4q G4e A4e B4e G4e | A4h. | ' +
+      'D5q G4e A4e B4e C5e | D5q G4q G4q | E5q C5e D5e E5e F#5e | G5q G4q G4q | ' +
+      'C5q D5e C5e B4e A4e | B4q C5e B4e A4e G4e | A4q B4e A4e G4e F#4e | G4h.',
   },
 ];

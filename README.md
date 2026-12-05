@@ -16,7 +16,10 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Noten, die oft falsch oder langsam kommen, erscheinen häufiger. Dieselbe Note kommt nie zweimal hintereinander.
 
 - **Stufe 4 (Lieder):** ganze Lieder mit Rhythmus (Ganze, Halbe, Viertel, Achtel, Punktierungen), Zeile für Zeile spielen,
-  mit „Anhören“. Liederbuch in `js/songs.js` – nur gemeinfreie Melodien, Notensatz in `js/score.js`.
+  mit „Anhören“. Liederbuch in `js/songs.js` – nur gemeinfreie Melodien, Notensatz in `js/score.js`. 12 Lieder: Alle meine
+  Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
+  Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
+  (Petzold, nur Oberstimme). Lieder mit Auftakt gehen noch nicht (Takte müssen voll sein).
 - **Im Takt spielen (Lieder):** Metronom zählt einen Takt ein, dann läuft das Lied im gewählten Tempo (50–120 % des
   Originaltempos). Die Auswertung nennt das Tempo (♩ = …) und empfiehlt wie beim Üben mit Metronom die nächste Stufe:
   schneller bei mindestens 85 % im Takt und 90 % richtig, langsamer bei weniger als der Hälfte im Takt oder vielen
@@ -29,7 +32,7 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Abweichung getrennt für Tippen und Mikrofon und zieht sie bei der Wertung ab. Liegt nach einer Runde fast alles
   gleich weit daneben, schlägt die Auswertung den Abgleich vor.
 - **Beide Hände:** Lieder können eine Begleitung für die linke Hand haben (`left` in `js/songs.js`, eigene einfache
-  Bearbeitung; Entchen, Weihnachtsmann, Hänschen klein, Bruder Jakob, Jingle Bells). Sie stehen dann im Klaviersystem (Violin- und Bassschlüssel
+  Bearbeitung; alle Lieder außer Ode an die Freude und Menuett). Sie stehen dann im Klaviersystem (Violin- und Bassschlüssel
   mit Klammer, gleichzeitige Noten genau übereinander) und die Klaviatur reicht über beide Hände. In der Liedleiste
   wählt man „2 Hände“, „rechts“ oder „links“; die nicht gespielte Hand bleibt blass sichtbar. Zusammenklänge brauchen
   alle Tasten (Reihenfolge egal, mehrere Finger gleichzeitig gehen). Mit Mikrofon zählt bei Zusammenklängen schon ein

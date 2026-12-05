@@ -60,6 +60,12 @@ test('Liederbuch: bekannte Melodieanfänge stimmen', () => {
   assert.equal(start('jakob', 8), 'F4 G4 A4 F4 F4 G4 A4 F4'); // f g a f f g a f (F-Dur)
   assert.equal(start('freude', 8), 'E5 E5 F5 G5 G5 F5 E5 D5'); // e e f g g f e d
   assert.equal(start('jinglebells', 7), 'E4 E4 E4 E4 E4 E4 E4');
+  assert.equal(start('hotcrossbuns', 6), 'E4 D4 C4 E4 D4 C4'); // e d c, e d c
+  assert.equal(start('mary', 7), 'E4 D4 C4 D4 E4 E4 E4'); // e d c d e e e
+  assert.equal(start('auclair', 11), 'G4 G4 G4 A4 B4 A4 G4 B4 A4 A4 G4'); // g g g a h a, g h a a g (G-Dur)
+  assert.equal(start('rowboat', 5), 'C4 C4 C4 D4 E4'); // c c c d e
+  assert.equal(start('yankeedoodle', 8), 'G4 G4 A4 B4 G4 B4 A4 D4'); // g g a h g h a d (G-Dur)
+  assert.equal(start('menuett', 8), 'D5 G4 A4 B4 C5 D5 G4 G4'); // d² g¹ a¹ h¹ c² d² g¹ g¹
 });
 
 // Melodie allein (Lieder mit linker Hand stehen sonst im Klaviersystem – eigene Tests in haende.test.js)
