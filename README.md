@@ -20,6 +20,12 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
   Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
   (Petzold, nur Oberstimme); mit Auftakt: Happy Birthday (F-Dur), We Wish You a Merry Christmas (G-Dur), Für Elise (Anfang, 3/8).
+- **Import-Link:** Ein Lied kann als Link verschickt werden: `…/Notentrainer/#lied=<Länge>.<Daten>` (ABC-Text als
+  UTF-8/Base64url, `js/share.js`). Der Teil hinter `#` geht nie an die Webseite. Beim Öffnen fragt die App nach
+  („Ins Liederbuch übernehmen“) und nimmt den Link aus der Adresse; dasselbe Lied wird nicht doppelt angelegt. Den Link kann
+  man auch ins Import-Feld einfügen – wichtig für die installierte iPhone-App, die einen eigenen Speicher hat (ein angetippter
+  Link öffnet Safari). Die Längenangabe macht Zeilenumbrüche aus Mails und Text hinter dem Link unschädlich.
+  Link erzeugen: `node tools/import-link.mjs lied.abc` (prüft das Lied und macht die Gegenprobe).
 - **Großer Tonumfang (importierte Klavierstücke):** ABC-Importe dürfen von g bis c⁴ reichen und bleiben dann in ihrer
   Lage (sonst wie bisher in c¹–c³ verschoben). Die Klaviatur passt sich an (`songKeyboard`/`keyboardFor`); hat sie mehr als
   22 weiße Tasten, zeigt sie nur den Bereich der aktuellen Zeile, notfalls des Takts oder drei Oktaven um die Note

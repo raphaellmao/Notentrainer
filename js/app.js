@@ -5,6 +5,7 @@ import { Microphone } from './mic.js';
 import { SONGS } from './songs.js';
 import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats, pickupBeats, lineKeyboard, whiteKeyCount, MAX_WHITE_KEYS } from './score.js';
 import { importAbc } from './abc.js';
+import { abcFromLink, abcTitle } from './share.js';
 import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift, TEMPI, tempoAdvice, tempoLabel } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
 import { renderStaff, renderSequence } from './staff.js';
@@ -403,10 +404,25 @@ function runImport(text) {
     out.innerHTML = '<p class="import-error">Bitte zuerst ABC-Text einfügen oder eine Datei wählen.</p>';
     return;
   }
+  // Ein Import-Link (z. B. in die installierte App eingefügt) enthält den ABC-Text
+  try {
+    text = abcFromLink(text) ?? text;
+  } catch (err) {
+    out.innerHTML = `<p class="import-error">✗ ${escapeHtml(err.message)}</p>`;
+    return;
+  }
   const { tunes, errors } = importAbc(text);
-  for (const t of tunes) userSongs.push(t.song);
-  const saved = tunes.length ? saveUserSongs() : true;
+  // dasselbe Lied (gleicher Titel, gleiche Noten) nicht doppelt anlegen
+  const same = (a, b) => a.title === b.title && a.melody === b.melody;
+  const fresh = tunes.filter((t) => !userSongs.some((s) => same(s, t.song)));
+  for (const t of fresh) userSongs.push(t.song);
+  const saved = fresh.length ? saveUserSongs() : true;
   const parts = tunes.map(({ song, warnings }) => {
+    const existing = userSongs.find((s) => same(s, song)) ?? song;
+    if (!fresh.some((t) => t.song === song)) {
+      return `<div class="import-ok"><b>✓ ${escapeHtml(song.title)}</b> ist schon im Liederbuch.` +
+        `<button type="button" class="link-btn" data-song="${existing.id}">Jetzt spielen</button></div>`;
+    }
     const count = songNotes(song).length;
     return (
       `<div class="import-ok"><b>✓ ${escapeHtml(song.title)}</b> – ${count} Noten, ${song.time.join('/')}-Takt` +
@@ -1478,6 +1494,37 @@ new ResizeObserver(() => drawKeyboard()).observe(ui.keyboard);
 
 syncControls();
 startRound();
+openImportLink();
+
+// App über einen Import-Link geöffnet (…/Notentrainer/#lied=…): nicht still importieren, sondern das
+// Import-Feld füllen und nachfragen – der Link kommt von außen. Danach den Link aus der Adresse nehmen,
+// damit ein Neuladen nicht noch einmal fragt.
+function openImportLink() {
+  let abc;
+  try {
+    abc = abcFromLink(location.hash);
+  } catch (err) {
+    abc = null;
+    showToast(err.message);
+  }
+  if (location.hash.startsWith('#lied=')) history.replaceState(null, '', location.pathname + location.search);
+  if (!abc) return;
+  if (settings.level !== 'lieder') {
+    settings.level = 'lieder';
+    saveSettings();
+    syncControls();
+  }
+  showSongs();
+  $('#import-text').value = abc;
+  $('#import-panel').open = true;
+  $('#import-result').innerHTML =
+    `<div class="import-ask"><p>Ein Lied per Link: <b>${escapeHtml(abcTitle(abc))}</b></p>` +
+    `<button type="button" class="primary" data-action="import-link">Ins Liederbuch übernehmen</button></div>`;
+  $('#import-panel').scrollIntoView({ block: 'start' });
+}
+$('#import-result').addEventListener('click', (event) => {
+  if (event.target.closest('[data-action="import-link"]')) runImport($('#import-text').value);
+});
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));

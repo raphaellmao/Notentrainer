@@ -568,6 +568,8 @@ body[data-view="songs"] .keys { display: none; }
 .import-ok { margin: 10px 0; text-align: left; }
 .import-ok ul { margin: 4px 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
 .import-error { color: var(--wrong); text-align: left; font-weight: 600; }
+.import-ask { margin: 10px 0; padding: 12px; text-align: left; background: var(--paper); border-radius: 12px; box-shadow: 0 0 0 1px var(--paper-edge); }
+.import-ask p { margin: 0 0 10px; }
 
 /* --- Übersicht: Vorzeichen-Noten, Lernstand sichern --- */
 .ov-acc { margin: 10px auto 0; max-width: 760px; text-align: left; }
