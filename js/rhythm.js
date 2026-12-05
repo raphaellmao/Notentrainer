@@ -26,9 +26,18 @@ export function schedule(song, factor = 1, hands = 'both') {
     at: (e.at + lead) * quarterMs,
     durMs: e.beats * quarterMs, // inkl. Haltebogen
   }));
-  const totalMs = (parseMelody(song.melody).flat().reduce((s, n) => s + n.beats, 0) + lead) * quarterMs;
+  const measures = parseMelody(song.melody);
+  const totalMs = (measures.flat().reduce((s, n) => s + n.beats, 0) + lead) * quarterMs;
+  // Anfang jedes Takts (ms). Meist m · Taktlänge – ein kürzerer Takt mitten im Stück (Taktwechsel, z. B. 2/4
+  // in einem importierten 4/4-Stück) verschiebt die folgenden. Der Auftakt-Takt beginnt bei 0.
+  const barStartsMs = [];
+  let t = 0;
+  measures.forEach((m, i) => {
+    barStartsMs.push(t * quarterMs);
+    t += i === 0 && pickup ? measureBeats(song.time) : m.reduce((s, n) => s + n.beats, 0);
+  });
   const { beatQuarters, perBar } = metronomeBeat(song.time);
-  return { quarterMs, beatMs: beatQuarters * quarterMs, perBar, notes, totalMs, leadMs: lead * quarterMs };
+  return { quarterMs, beatMs: beatQuarters * quarterMs, perBar, notes, totalMs, leadMs: lead * quarterMs, barStartsMs };
 }
 
 // Spielraum für „im Takt“: ein Fünftel einer Viertel, mindestens 90, höchstens 180 ms

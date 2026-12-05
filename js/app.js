@@ -3,7 +3,7 @@
 import { CLEFS, germanName, helmholtzName, frequency, noteFromMidi, parseNote, midiNumber, keyOf, asFlat, sameKey, keyName } from './notes.js';
 import { Microphone } from './mic.js';
 import { SONGS } from './songs.js';
-import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats, pickupBeats } from './score.js';
+import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats, pickupBeats, lineKeyboard, whiteKeyCount, MAX_WHITE_KEYS } from './score.js';
 import { importAbc } from './abc.js';
 import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift, TEMPI, tempoAdvice, tempoLabel } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
@@ -440,10 +440,12 @@ async function startRhythm() {
     const measures = line.notes.map((n) => n.measure).concat(line.rests.map((r) => r.measure));
     const first = Math.min(...measures);
     const last = Math.max(...measures);
-    const barMs = sched.quarterMs * measureBeats(currentSong.time);
+    const from = sched.barStartsMs[first];
+    const to = sched.barStartsMs[last + 1] ?? sched.totalMs;
     const ids = new Set(line.notes.map((n) => n.index).filter((i) => i !== undefined));
-    sched.notes = sched.notes.filter((n) => ids.has(n.index)).map((n) => ({ ...n, at: n.at - first * barMs }));
-    sched.totalMs = (last - first + 1) * barMs;
+    sched.notes = sched.notes.filter((n) => ids.has(n.index)).map((n) => ({ ...n, at: n.at - from }));
+    sched.barStartsMs = sched.barStartsMs.slice(first, last + 1).map((t) => t - from);
+    sched.totalMs = to - from;
   }
   // bis zur ersten Note: Einzähltakt (+ bei einem Auftakt der Anfang des ersten Takts)
   const firstAt = sched.notes[0]?.at ?? 0;
@@ -466,7 +468,10 @@ async function startRhythm() {
     rhythm.bus.connect(piano.out);
     const audioStart = piano.ctx.currentTime + (leadMs + countInMs) / 1000;
     for (let k = 0; k < sched.perBar; k++) piano.click(audioStart - ((sched.perBar - k) * sched.beatMs) / 1000, k === 0, rhythm.bus);
-    for (let b = 0; b * sched.beatMs < sched.totalMs - 1; b++) piano.click(audioStart + (b * sched.beatMs) / 1000, b % sched.perBar === 0, rhythm.bus);
+    // betont auf jeder Eins (auch nach einem Taktwechsel)
+    const ones = sched.barStartsMs ?? [];
+    const isOne = (ms) => ones.some((t) => Math.abs(t - ms) < 1) || (!ones.length && Math.round(ms / sched.beatMs) % sched.perBar === 0);
+    for (let b = 0; b * sched.beatMs < sched.totalMs - 1; b++) piano.click(audioStart + (b * sched.beatMs) / 1000, isOne(b * sched.beatMs), rhythm.bus);
   } else showToast('Ohne Ton – zähle selbst mit');
 
   // Einzählen anzeigen – bei einem Auftakt weiterzählen bis kurz vor die erste Note („1 2 3 | 1 2 Los!“)
@@ -634,6 +639,7 @@ function nextNote() {
 // --- Stufe 3: Notenfolgen ---
 
 let seqStates = []; // je Note der Folge: 'right' | 'wrong' | undefined
+let shownLine = 0; // angezeigte Notenzeile (Lieder)
 
 function nextSequence() {
   songOffset = 0;
@@ -649,6 +655,7 @@ function drawSequence(current) {
     // Zeile mit der aktuellen Note (am Ende die letzte Zeile)
     const target = Math.min(current, songOffset + seq.length - 1);
     const li = Math.max(0, songLayout.lines.findIndex((l) => l.notes.some((n) => n.index === target)));
+    shownLine = li;
     ui.songLine.textContent = `Zeile ${li + 1}/${songLayout.lines.length}`;
     ui.staff.innerHTML = renderScoreLine(songLayout, li, { states: seqStates, current, label: `${currentSong.title}, Zeile ${li + 1}` });
     return;
@@ -697,7 +704,9 @@ function drawKeyboard() {
   const { width, height } = ui.keyboard.getBoundingClientRect();
   if (!width || !height) return;
   // Lieder: eine feste Klaviatur fürs ganze Lied (mit Begleitung über beide Hände)
-  const range = settings.level === 'lieder' && currentSong ? songKeyboard(currentSong) : CLEFS[clef].keyboard;
+  let range = settings.level === 'lieder' && currentSong ? songKeyboard(currentSong) : CLEFS[clef].keyboard;
+  // sehr großer Tonumfang (importierte Klavierstücke): nur der Bereich der aktuellen Zeile
+  if (settings.level === 'lieder' && songLayout && whiteKeyCount(range) > MAX_WHITE_KEYS) range = lineKeyboard(songLayout, shownLine, pos()) ?? range;
   layout = keyboardLayout(range, width, height);
   ui.keyboard.innerHTML = renderKeyboard(layout, { marks });
 }

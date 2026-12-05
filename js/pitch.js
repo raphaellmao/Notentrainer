@@ -6,7 +6,10 @@
 // schwächer ist als die Obertöne (tiefe Lagen, Handy-Mikrofon).
 
 const MIN_FREQ = 60; // knapp unter C (65 Hz)
-const MAX_FREQ = 1400; // knapp über c³ (1047 Hz)
+const MAX_FREQ = 1400; // Suche bei halber Abtastrate: knapp über f³
+const HIGH_MAX_FREQ = 2300; // Nachmessung bei voller Abtastrate: knapp über c⁴ (2093 Hz, importierte Klavierstücke)
+const REFINE_ABOVE = 700; // ab hier (etwa f²) wird bei voller Abtastrate nachgemessen
+const HIGH_FROM = 1100; // eigene Suche für Töne ab etwa cis³
 const THRESHOLD = 0.15;
 
 // refA: Frequenz des a¹ (Kammerton 440 Hz; nach dem Einmessen die Stimmung des eigenen Klaviers)
@@ -14,9 +17,9 @@ export const midiFromFreq = (freq, refA = 440) => 69 + 12 * Math.log2(freq / ref
 
 // Grundfrequenz eines Signalausschnitts (Float32Array, Werte −1…1).
 // Ergebnis: { freq, clarity } oder null, wenn kein klarer Ton drin ist.
-export function detectPitch(buf, sampleRate) {
-  const maxLag = Math.min(Math.floor(sampleRate / MIN_FREQ), Math.floor(buf.length / 2) - 1);
-  const minLag = Math.max(2, Math.floor(sampleRate / MAX_FREQ));
+export function detectPitch(buf, sampleRate, { minFreq = MIN_FREQ, maxFreq = MAX_FREQ } = {}) {
+  const maxLag = Math.min(Math.floor(sampleRate / minFreq), Math.floor(buf.length / 2) - 1);
+  const minLag = Math.max(2, Math.floor(sampleRate / maxFreq));
   const width = buf.length - maxLag - 1;
 
   // Differenzfunktion und kumuliert normierte Differenz
@@ -74,7 +77,26 @@ export function analyseFrame(buf, sampleRate, refA = 440) {
   const hf = Math.sqrt(diff / (buf.length - 1));
   const half = new Float32Array(buf.length >> 1);
   for (let i = 0; i < half.length; i++) half[i] = (buf[2 * i] + buf[2 * i + 1]) / 2;
-  const pitch = level > 0.002 ? detectPitch(half, sampleRate / 2) : null;
+  let pitch = level > 0.002 ? detectPitch(half, sampleRate / 2) : null;
+  // Hohe Töne: Bei halber Abtastrate ist eine Periode nur noch gut 10 Werte lang – zu grob, die Suche
+  // landet dann leicht bei der doppelten Periode (Oktave zu tief). Darum oben bei voller Abtastrate
+  // nachmessen, nur im Bereich bis 2,6-mal tiefer (wenige Verschiebungen, wenig Rechenzeit).
+  // Ohne Ergebnis bei halber Rate ebenfalls: Töne über f³ findet nur die Nachmessung.
+  if (level > 0.002 && pitch && pitch.freq > REFINE_ABOVE) {
+    const fine = detectPitch(buf, sampleRate, { minFreq: pitch.freq / 2.6, maxFreq: HIGH_MAX_FREQ });
+    if (fine && fine.clarity >= 0.8) pitch = fine;
+  }
+  // Töne über f³ (bis c⁴): bei halber Abtastrate erscheinen sie eine oder mehrere Oktaven zu tief.
+  // Kurze Suche nur oben (ab gut c³) bei voller Abtastrate – sie gewinnt nur, wenn sie sehr klar ist und
+  // das bisherige Ergebnis genau Oktaven darunter liegt (oder es keins gab).
+  if (level > 0.002) {
+    const high = detectPitch(buf, sampleRate, { minFreq: HIGH_FROM, maxFreq: HIGH_MAX_FREQ });
+    const octavesBelow = (f) => {
+      const k = Math.log2(high.freq / f);
+      return k > 0.5 && Math.abs(k - Math.round(k)) < 0.04;
+    };
+    if (high && high.clarity >= 0.9 && (!pitch || octavesBelow(pitch.freq))) pitch = high;
+  }
   const midi = pitch && pitch.clarity >= 0.8 ? Math.round(midiFromFreq(pitch.freq, refA)) : null;
   return { rms: level, hf, midi, freq: pitch?.freq ?? null, clarity: pitch?.clarity ?? 0, rise: attackRise(buf, sampleRate), spec: magnitudeSpectrum(buf), sampleRate, refA };
 }

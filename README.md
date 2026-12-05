@@ -20,6 +20,14 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
   Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
   (Petzold, nur Oberstimme); mit Auftakt: Happy Birthday (F-Dur), We Wish You a Merry Christmas (G-Dur), Für Elise (Anfang, 3/8).
+- **Großer Tonumfang (importierte Klavierstücke):** ABC-Importe dürfen von g bis c⁴ reichen und bleiben dann in ihrer
+  Lage (sonst wie bisher in c¹–c³ verschoben). Die Klaviatur passt sich an (`songKeyboard`/`keyboardFor`); hat sie mehr als
+  22 weiße Tasten, zeigt sie nur den Bereich der aktuellen Zeile, notfalls des Takts oder drei Oktaven um die Note
+  (`lineKeyboard`). Das Notenbild wird so hoch, wie Noten samt Hälsen und Balken reichen (`singleBounds`), und breiter,
+  wenn ein einzelner Takt zu voll ist (z. B. 16 Sechzehntel). Taktwechsel (kürzere Takte mitten im Stück) bleiben erhalten;
+  Metronom-Betonung und „Zeile üben“ richten sich nach den echten Taktanfängen (`barStartsMs`).
+  Mikrofon: Töne bis c⁴ – über f² wird bei voller Abtastrate nachgemessen, ab cis³ zusätzlich gesucht (bei halber
+  Abtastrate erschienen sie Oktaven zu tief). Schnelle Läufe (unter ~0,3 s je Note) erkennt das Mikrofon in keiner Lage sicher.
 - **Balken:** Achtel und Sechzehntel eines Schlags hängen an einem Balken wie im Notendruck (`beamGroups` in `js/score.js`):
   im 2/4-, 3/4-, 4/4-Takt je Viertel, in 3/8, 6/8 … je punktierte Viertel; Pausen trennen, ein Auftakt zählt vom Taktende,
   eine einzelne Achtel behält ihr Fähnchen. Halsrichtung nach der Note, die am weitesten von der Mittellinie weg ist

@@ -8,11 +8,14 @@
 // Der Text wird nur übernommen, wenn die Silben genau auf die Noten aufgehen – sonst Hinweis.
 // Vereinfacht (mit Hinweis): Akkorde → oberste Note, Vorschlagsnoten werden ausgelassen, Triolen angenähert.
 
-import { midiNumber, noteFromMidi, asFlat, parseNote } from './notes.js';
+import { midiNumber, noteFromMidi, asFlat, parseNote, helmholtzName } from './notes.js';
 import { KEYS, parseMelody, parseLyrics, songNotes } from './score.js';
 
 const LOW = 60; // c¹ – Bereich der Violin-Klaviatur
 const HIGH = 84; // c³
+// Klavierstücke mit großem Umfang bleiben in ihrer Lage: g bis c⁴ (Violinschlüssel mit Hilfslinien)
+const WIDE_LOW = 55; // g
+const WIDE_HIGH = 96; // c⁴
 
 // Quintenzirkel: Anzahl Kreuze (+) bzw. b (−) der Dur-Tonart
 const MAJOR = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, 'F#': 6, 'C#': 7, F: -1, Bb: -2, Eb: -3, Ab: -4, Db: -5, Gb: -6, Cb: -7 };
@@ -290,12 +293,17 @@ function parseTune(lines) {
   if (!midis.length) throw new Error('Das Lied enthält nur Pausen.');
   const lo = Math.min(...midis);
   const hi = Math.max(...midis);
-  if (hi - lo > HIGH - LOW) throw new Error(`Tonumfang zu groß (${hi - lo} Halbtöne) – die Klaviatur reicht zwei Oktaven.`);
   let shift = 0;
-  for (const k of [0, 12, -12, 24, -24, 36, -36]) {
-    if (lo + k >= LOW && hi + k <= HIGH) { shift = k; break; }
+  if (hi - lo <= HIGH - LOW) {
+    for (const k of [0, 12, -12, 24, -24, 36, -36]) {
+      if (lo + k >= LOW && hi + k <= HIGH) { shift = k; break; }
+    }
+    if (lo + shift < LOW || hi + shift > HIGH) throw new Error('Das Lied passt nicht auf die Klaviatur (c¹–c³).');
+  } else {
+    // großer Tonumfang (Klavierstück): Tonhöhe bleibt, die Klaviatur wird breiter bzw. zeigt je Zeile ihren Bereich
+    if (lo < WIDE_LOW || hi > WIDE_HIGH) throw new Error(`Tonumfang zu groß – möglich ist ${helmholtzName(noteFromMidi(WIDE_LOW))} bis ${helmholtzName(noteFromMidi(WIDE_HIGH))}.`);
+    warnings.add(`Großer Tonumfang (${helmholtzName(noteFromMidi(lo))} bis ${helmholtzName(noteFromMidi(hi))}) – die Klaviatur zeigt je Zeile ihren Bereich`);
   }
-  if (lo + shift < LOW || hi + shift > HIGH) throw new Error('Das Lied passt nicht auf die Klaviatur (c¹–c³).');
   if (shift) warnings.add(`Um ${Math.abs(shift / 12)} Oktave${Math.abs(shift) > 12 ? 'n' : ''} ${shift > 0 ? 'nach oben' : 'nach unten'} verschoben, damit es auf die Klaviatur passt`);
 
   // In die Liedschreibweise übersetzen

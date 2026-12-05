@@ -165,3 +165,69 @@ test('ABC-Liedtext: passt die Silbenzahl nicht, wird er mit Hinweis weggelassen'
   assert.equal(tunes[0].song.lyrics, undefined);
   assert.ok(tunes[0].warnings.some((w) => /Liedtext weggelassen: 4 Silben für 5 Noten/.test(w)), tunes[0].warnings.join());
 });
+
+import { songKeyboard, lineKeyboard, whiteKeyCount, MAX_WHITE_KEYS } from '../js/score.js';
+import { midiNumber } from '../js/notes.js';
+import { schedule } from '../js/rhythm.js';
+
+// Beispiel wie ein Klavierstück: Lauf von d¹ bis c⁴ in einem Takt, ein 2/4-Takt, unten bis g
+const WIDE = `X:1
+T:Weiter Lauf
+M:4/4
+L:1/16
+Q:1/4=90
+K:C
+z D E G A c d e g a c' d' e' g' a' c''- | c''8 | z4 G, A, D E G A d e g a3 |]`;
+
+test('Import: großer Tonumfang (g bis c⁴) bleibt in seiner Lage, mit Hinweis', () => {
+  const { tunes, errors } = importAbc(WIDE);
+  assert.deepEqual(errors, []);
+  const { song, warnings } = tunes[0];
+  assert.ok(warnings.some((w) => /Großer Tonumfang \(g bis c⁴\)/.test(w)), warnings.join(' / '));
+  const notes = songNotes(song).map((n) => n.note);
+  assert.equal(notes[0], 'D4');
+  assert.equal(notes[14], 'C7');
+  assert.ok(notes.includes('G3'));
+  // noch weiter (bis d⁴) geht nicht
+  const tooWide = importAbc(WIDE.replace("c''- | c''8", "d''- | d''8"));
+  assert.match(tooWide.errors[0], /Tonumfang zu groß/);
+});
+
+test('Großer Tonumfang: Klaviatur je Zeile, höchstens 22 weiße Tasten', () => {
+  const song = importAbc(WIDE).tunes[0].song;
+  assert.deepEqual(songKeyboard(song), ['C3', 'C7']);
+  assert.ok(whiteKeyCount(songKeyboard(song)) > MAX_WHITE_KEYS);
+  const layout = layoutScore(song);
+  // für jede Note: höchstens 22 weiße Tasten, und die Note ist darauf
+  for (const [i, line] of layout.lines.entries()) {
+    for (const n of line.notes.filter((x) => x.index !== undefined)) {
+      const kb = lineKeyboard(layout, i, n.index);
+      assert.ok(whiteKeyCount(kb) <= MAX_WHITE_KEYS, `Zeile ${i + 1}, ${n.note}: ${kb.join('–')}`);
+      assert.ok(midiNumber(n.note) >= midiNumber(kb[0]) && midiNumber(n.note) <= midiNumber(kb[1]), `Zeile ${i + 1}: ${n.note} fehlt auf ${kb.join('–')}`);
+    }
+  }
+  assert.deepEqual(lineKeyboard(layout, 0), ['C4', 'C7']); // Lauf d¹–c⁴
+  // Liederbuch (alles in c¹–c³) bleibt bei c¹–c³
+  assert.deepEqual(songKeyboard({ melody: 'C4q D4q E4q C6q', time: [4, 4] }), ['C4', 'C6']);
+});
+
+test('Großer Tonumfang: voller Takt mit 16 Sechzehnteln – nichts steht übereinander, c⁴ passt ins Bild', () => {
+  const song = importAbc(WIDE).tunes[0].song;
+  const layout = layoutScore(song);
+  const first = layout.lines[0].notes;
+  for (let k = 1; k < first.length; k++) assert.ok(first[k].x - first[k - 1].x >= 15, `Note ${k + 1}: Abstand ${first[k].x - first[k - 1].x}`);
+  const c7 = first.find((n) => n.note === 'C7');
+  assert.equal(c7.ledgerYs.length, 5);
+  assert.ok(layout.top <= c7.y - 7, 'Bild reicht über c⁴');
+  assert.match(renderScoreLine(layout, 0), new RegExp(`viewBox="0 ${layout.top} ${layout.width} ${layout.height}"`));
+});
+
+test('Taktwechsel (2/4 mitten im 4/4): Taktanfänge im Zeitplan stimmen', () => {
+  const song = importAbc(WIDE).tunes[0].song;
+  const s = schedule(song, 1); // Viertel = 667 ms
+  const q = 60000 / 90;
+  assert.deepEqual(s.barStartsMs.map((t) => Math.round(t)), [0, 4 * q, 6 * q].map(Math.round));
+  // die erste Note nach dem kurzen Takt (g, nach einer Viertelpause) liegt bei 6 + 1 Vierteln
+  const g3 = s.notes.find((n) => n.note === 'G3');
+  assert.equal(Math.round(g3.at), Math.round(7 * q));
+});

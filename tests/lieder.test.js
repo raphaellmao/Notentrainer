@@ -39,8 +39,8 @@ function parseLine(svg) {
   const ledgers = [...svg.matchAll(new RegExp(`<line class="ledger-line" data-index="([0-9]+)" x1="${NUM}" y1="${NUM}" x2="${NUM}"`, 'g'))].map((m) => ({ index: +m[1], x1: +m[2], y: +m[3], x2: +m[4] }));
   const bars = [...svg.matchAll(/<line class="bar-line( final)?"/g)].length;
   const finals = [...svg.matchAll(/<line class="bar-line final"/g)].length;
-  const width = +/viewBox="0 0 ([0-9.]+) /.exec(svg)[1];
-  return { staff, notes, ledgers, bars, finals, width, beams };
+  const [, viewTop, width, height] = /viewBox="0 (-?[0-9.]+) ([0-9.]+) ([0-9.]+)"/.exec(svg).map(Number);
+  return { staff, notes, ledgers, bars, finals, width, beams, viewTop, height };
 }
 
 test('Liederbuch: jedes Lied gültig – Taktlängen, nur Stammtöne, alle Noten auf der Klaviatur (c¹–c³)', () => {
@@ -158,6 +158,13 @@ for (const song of SONGS.map(melodyOnly)) {
           assert.ok(s.beams.some((b) => b.id === id && b.level === 1 && b.points[0][0] <= sx + 0.7 && b.points[1][0] >= sx - 0.7), `${where}: zweiter Balken bei ${n.note}`);
         }
       }
+      // nichts ragt aus dem Bild: Köpfe, Hälse und Balken liegen zwischen Ober- und Unterkante
+      for (const n of s.notes) {
+        const st = /<line class="stem" x1="[-0-9.]+" y1="[-0-9.]+" x2="[-0-9.]+" y2="([-0-9.]+)"/.exec(n.body);
+        const ys = [n.y - 5, n.y + 5, ...(st ? [n.y + +st[1]] : [])];
+        assert.ok(Math.min(...ys) >= s.viewTop && Math.max(...ys) <= s.viewTop + s.height, `${song.title} ${n.note}: ragt aus dem Bild`);
+      }
+      for (const b of s.beams) for (const [, y] of b.points) assert.ok(y >= s.viewTop && y <= s.viewTop + s.height, `${song.title}: Balken ${b.id} ragt aus dem Bild`);
       // Hilfslinien benachbarter Noten berühren sich nicht
       for (const a of s.ledgers) for (const b of s.ledgers) if (b.index === a.index + 1) assert.ok(a.x2 < b.x1, `${song.title}: Hilfslinien überlappen`);
       seen += s.notes.length;

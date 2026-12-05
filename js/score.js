@@ -6,7 +6,7 @@
 // Noten werden mit ihrer tatsächlichen Tonhöhe geschrieben ("Bb4q", "F#4h"); ob vor der Note ein
 // Zeichen steht, ergibt sich aus Tonart und Takt (siehe accidentalsShown).
 
-import { CLEFS, staffStep, ledgerSteps, parseNote, midiNumber, KEYS, keyAccidentals, keySignatureNotes, keySignatureType } from './notes.js';
+import { CLEFS, staffStep, ledgerSteps, parseNote, midiNumber, diatonicIndex, KEYS, keyAccidentals, keySignatureNotes, keySignatureType } from './notes.js';
 import { GEOMETRY, SPACE, stepY, WHOLE_NOTE } from './staff.js';
 import { CLEF_SHAPES, accidentalSvg } from './clefs.js';
 
@@ -157,18 +157,43 @@ export function songEvents(song, hands = 'both') {
     }));
 }
 
-// Klaviatur für ein Lied: ohne linke Hand wie im Violinschlüssel (c¹–c³), sonst von C der tiefsten
-// Oktave bis knapp über den höchsten Ton (bis E bzw. H), mindestens zwei Oktaven
-export function songKeyboard(song) {
-  if (!song.left) return CLEFS.treble.keyboard;
-  const all = voicesOf(song).flatMap((v) => parseMelody(song[v.key]).flat().filter((n) => !n.rest).map((n) => n.note));
-  const midis = all.map(midiNumber);
+// Klaviatur für Noten: von C der tiefsten Oktave bis knapp über den höchsten Ton (bis E bzw. H),
+// mindestens zwei Oktaven
+export function keyboardFor(notes) {
+  const midis = notes.map(midiNumber);
   const lowOct = Math.floor(Math.min(...midis) / 12) - 1;
   const top = Math.max(...midis, (lowOct + 3) * 12); // mindestens bis c zwei Oktaven höher
   const oct = Math.floor(top / 12) - 1;
   const pc = top % 12;
   const high = pc === 0 ? `C${oct}` : pc <= 4 ? `E${oct}` : `B${oct}`;
   return [`C${lowOct}`, high];
+}
+
+// Klaviatur für ein Lied: Melodie im Bereich c¹–c³ wie im Violinschlüssel, sonst (linke Hand oder
+// großer Tonumfang, z. B. importierte Klavierstücke) passend zu allen Tönen des Lieds
+export function songKeyboard(song) {
+  const all = voicesOf(song).flatMap((v) => parseMelody(song[v.key]).flat().filter((n) => !n.rest).map((n) => n.note));
+  const [lo, hi] = CLEFS.treble.keyboard.map(midiNumber);
+  if (!song.left && all.every((n) => midiNumber(n) >= lo && midiNumber(n) <= hi)) return CLEFS.treble.keyboard;
+  return keyboardFor(all);
+}
+
+// Mehr weiße Tasten passen auf dem Handy nicht sinnvoll nebeneinander – darüber zeigt die Klaviatur
+// nur den Bereich der aktuellen Zeile
+export const MAX_WHITE_KEYS = 22;
+export const whiteKeyCount = ([low, high]) => diatonicIndex(high) - diatonicIndex(low) + 1;
+// Reicht auch die Zeile zu weit: der Takt der aktuellen Note, und notfalls drei Oktaven um die aktuelle Note.
+export function lineKeyboard(layout, lineIndex, currentIndex = null) {
+  const playable = layout.lines[lineIndex].notes.filter((n) => !n.passive);
+  if (!playable.length) return null;
+  const fits = (range) => whiteKeyCount(range) <= MAX_WHITE_KEYS;
+  const line = keyboardFor(playable.map((n) => n.note));
+  if (fits(line)) return line;
+  const cur = playable.find((n) => n.index === currentIndex) ?? playable[0];
+  const bar = keyboardFor(playable.filter((n) => n.measure === cur.measure).map((n) => n.note));
+  if (fits(bar)) return bar;
+  const oct = parseNote(cur.note).octave;
+  return [`C${oct - 1}`, `C${oct + 2}`];
 }
 
 // Abstand zwischen den Systemen des Klaviersystems (Verschiebung des Bass-Systems)
@@ -252,8 +277,11 @@ export function layoutScore(song, hands = 'both') {
   };
   let content = SCORE.lineContent;
   let lines = breakLines(content);
-  if (hasPickup && lines[0].width * MIN_SCALE > lines[0].room) {
-    content += Math.ceil(lines[0].width * MIN_SCALE - lines[0].room);
+  // Zu eng (ein Auftakt mit seinem Takt, oder ein einzelner sehr voller Takt, z. B. 16 Sechzehntel in einem
+  // importierten Klavierstück): das ganze Notenbild etwas breiter, damit nichts übereinander steht
+  const tooTight = Math.max(0, ...lines.map((l) => l.width * MIN_SCALE - l.room));
+  if (tooTight > 0) {
+    content += Math.ceil(tooTight);
     lines = breakLines(content);
   }
 
@@ -299,7 +327,23 @@ export function layoutScore(song, hands = 'both') {
     }),
   };
   if (grand) Object.assign(result, grandBounds(result));
+  else Object.assign(result, singleBounds(result));
   return result;
+}
+
+// Einzelnes System: Reicht eine Note samt Hals über den Rand (viele Hilfslinien, z. B. c⁴), wird das Bild
+// nach oben bzw. unten größer – für alle Zeilen gleich, damit nichts springt. Sonst bleibt es wie es war.
+function singleBounds(layout) {
+  const all = layout.lines.flatMap((l) => l.notes);
+  const middle = stepY(4);
+  const stemTop = (n) => (n.beamed ? n.stemEnd : n.y - 1 - Math.max(SCORE.stemLength, n.y - middle));
+  const stemBottom = (n) => (n.beamed ? n.stemEnd : n.y + 1 + Math.max(SCORE.stemLength, middle - n.y));
+  const tops = all.map((n) => Math.min(n.y - 7, n.value !== 'w' && n.stemUp ? stemTop(n) - 1 : Infinity));
+  const bottoms = all.map((n) => Math.max(n.y + 7, n.value !== 'w' && !n.stemUp ? stemBottom(n) + 1 : -Infinity));
+  const minTop = Math.min(...tops);
+  const top = minTop < 0 ? Math.floor(minTop - 4) : 0; // etwas Luft über der höchsten Note
+  const extraBottom = Math.max(0, Math.ceil(Math.max(...bottoms) - GEOMETRY.height));
+  return { top, height: layout.height - top + extraBottom };
 }
 
 // Klaviersystem: Bild auf den tatsächlich benutzten Bereich zuschneiden (gleich für alle Zeilen,
@@ -509,7 +553,8 @@ export function renderScoreLine(layout, lineIndex, { states = {}, current = -1, 
     .map((note, i) => accidentalSvg(keySignatureType(layout.key), SCORE.clefArea + 3 + i * 9, stepY(staffStep('treble', note))).replace('class="accidental"', 'class="accidental key"'))
     .join('');
   const cur = line.notes.find((n) => n.index === current);
-  const cursor = cur ? `<rect class="cursor" x="${cur.x - 10}" y="3" width="20" height="${g.height - 6}" rx="5"/>` : '';
+  const viewTop = layout.top ?? 0;
+  const cursor = cur ? `<rect class="cursor" x="${cur.x - 10}" y="${viewTop + 3}" width="20" height="${layout.height - 6 - (layout.lyrics ? 10 : 0)}" rx="5"/>` : '';
   const ledgers = line.notes
     .flatMap((n) => n.ledgerYs.map((y) => `<line class="ledger-line" data-index="${n.index}" x1="${+(n.x - SCORE.ledgerHalf).toFixed(2)}" y1="${y}" x2="${+(n.x + SCORE.ledgerHalf).toFixed(2)}" y2="${y}"/>`))
     .join('');
@@ -530,7 +575,7 @@ export function renderScoreLine(layout, lineIndex, { states = {}, current = -1, 
     })
     .join('');
   return (
-    `<svg class="staff seq score" viewBox="0 0 ${layout.width} ${layout.height}" style="--seq-ratio: ${layout.width / layout.height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">` +
+    `<svg class="staff seq score" viewBox="0 ${viewTop} ${layout.width} ${layout.height}" style="--seq-ratio: ${layout.width / layout.height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">` +
     cursor +
     `<g class="staff-lines" stroke="currentColor" stroke-width="${g.lineWidth}">${staffLines}</g>` +
     `<g class="clef" data-clef="treble" transform="translate(${g.clefX} ${stepY(2)}) scale(${SPACE})" fill="currentColor">${CLEF_SHAPES.treble}</g>` +
@@ -546,7 +591,7 @@ export function renderScoreLine(layout, lineIndex, { states = {}, current = -1, 
       ? `<g class="lyrics" font-size="${LYRIC_SIZE}" text-anchor="middle" fill="currentColor">` +
         line.notes
           .filter((n) => n.lyric)
-          .map((n) => `<text class="lyric" data-index="${n.index}" x="${n.x}" y="${layout.height - 4}">${escapeXml(n.lyric)}</text>`)
+          .map((n) => `<text class="lyric" data-index="${n.index}" x="${n.x}" y="${viewTop + layout.height - 4}">${escapeXml(n.lyric)}</text>`)
           .join('') +
         '</g>'
       : '') +

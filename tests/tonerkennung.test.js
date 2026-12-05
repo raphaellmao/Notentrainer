@@ -137,5 +137,25 @@ test('Rechenzeit pro Ausschnitt reicht für flüssige Erkennung', () => {
 });
 
 test('Klaviaturbereiche liegen im Erkennungsbereich', () => {
-  for (const clef of ['treble', 'bass']) for (const n of CLEFS[clef].keyboard) assert.ok(frequency(n) > 60 && frequency(n) < 1400);
+  for (const clef of ['treble', 'bass']) for (const n of CLEFS[clef].keyboard) assert.ok(frequency(n) > 60 && frequency(n) < 2300);
+});
+
+test('hohe Töne bis c⁴ (importierte Klavierstücke): richtige Oktave, auch verstimmt', () => {
+  for (const note of ['D6', 'E6', 'F6', 'G6', 'A6', 'B6', 'C7']) {
+    for (const seed of [1, 2, 3]) {
+      for (const cents of [0, -25, 25]) {
+        const f = frequency(note) * 2 ** (cents / 1200);
+        const { midi } = analyseFrame(frameOf(f, { seed }), RATE);
+        assert.equal(midi, midiNumber(note), `${note} ${cents} Cent (Variante ${seed}): erkannt ${midi === null ? 'nichts' : noteFromMidi(midi)}`);
+      }
+    }
+  }
+});
+
+// Übetempo (0,6 s je Note): Schnelle Läufe erkennt das Mikrofon in keiner Lage sicher (gemessen: ab ~0,25 s
+// je Note fehlen Töne, tief wie hoch) – das ist eine Grenze der Anschlagserkennung, nicht der Tonhöhe.
+test('hohe Töne als Anschläge: Lauf g² a² c³ d³ e³ g³ a³ c⁴ im Übetempo – jede Note genau einmal', () => {
+  const run = ['G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6', 'C7'];
+  const heard = simulate(run.map((n, i) => [0.3 + i * 0.6, n]), 6);
+  assert.deepEqual(heard.map((h) => h.note), run);
 });
