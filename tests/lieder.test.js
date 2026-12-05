@@ -44,10 +44,14 @@ test('Liederbuch: jedes Lied gültig – Taktlängen, nur Stammtöne, alle Noten
   assert.equal(new Set(SONGS.map((s) => s.id)).size, SONGS.length, 'eindeutige IDs');
   for (const song of SONGS) {
     const measures = parseMelody(song.melody);
+    const full = measureBeats(song.time);
     measures.forEach((m, i) => {
       const beats = m.reduce((s, n) => s + n.beats, 0);
-      assert.equal(beats, measureBeats(song.time), `${song.title}, Takt ${i + 1}: ${beats} statt ${measureBeats(song.time)} Viertel`);
-      for (const n of m) assert.ok(diatonicIndex(n.note) >= diatonicIndex('C4') && diatonicIndex(n.note) <= diatonicIndex('C6'), `${song.title}: ${n.note} außerhalb`);
+      const allowed = [full];
+      if (song.pickup && i === 0) allowed.splice(0, 1, song.pickup); // Auftakt: genau so lang wie angegeben
+      if (song.pickup && i === measures.length - 1) allowed.push(full - song.pickup); // Schlusstakt ergänzt den Auftakt
+      assert.ok(allowed.includes(beats), `${song.title}, Takt ${i + 1}: ${beats} statt ${allowed.join(' oder ')} Viertel`);
+      for (const n of m.filter((x) => !x.rest)) assert.ok(diatonicIndex(n.note) >= diatonicIndex('C4') && diatonicIndex(n.note) <= diatonicIndex('C6'), `${song.title}: ${n.note} außerhalb`);
     });
   }
 });
@@ -66,6 +70,9 @@ test('Liederbuch: bekannte Melodieanfänge stimmen', () => {
   assert.equal(start('rowboat', 5), 'C4 C4 C4 D4 E4'); // c c c d e
   assert.equal(start('yankeedoodle', 8), 'G4 G4 A4 B4 G4 B4 A4 D4'); // g g a h g h a d (G-Dur)
   assert.equal(start('menuett', 8), 'D5 G4 A4 B4 C5 D5 G4 G4'); // d² g¹ a¹ h¹ c² d² g¹ g¹
+  assert.equal(start('birthday', 6), 'C4 C4 D4 C4 F4 E4'); // c c d c f e (F-Dur)
+  assert.equal(start('merrychristmas', 6), 'D4 G4 G4 A4 G4 F#4'); // d g g a g fis (G-Dur)
+  assert.equal(start('elise', 9), 'E5 D#5 E5 D#5 E5 B4 D5 C5 A4'); // e dis e dis e h d c a
 });
 
 // Melodie allein (Lieder mit linker Hand stehen sonst im Klaviersystem – eigene Tests in haende.test.js)
@@ -75,7 +82,7 @@ for (const song of SONGS.map(melodyOnly)) {
   test(`Notensatz „${song.title}“: Position, Hilfslinien, Hälse, Punkte, Köpfe, Taktstriche`, () => {
     const layout = layoutScore(song);
     const measures = parseMelody(song.melody);
-    const total = measures.flat().length;
+    const total = measures.flat().filter((n) => !n.rest).length; // Pausen sind keine Noten
     let seen = 0;
     let barsSeen = 0;
     layout.lines.forEach((line, li) => {
@@ -105,7 +112,8 @@ for (const song of SONGS.map(melodyOnly)) {
           assert.ok(up ? endY <= middle + 1e-6 : endY >= middle - 1e-6, `${where}: Hals reicht bis zur Mittellinie`);
           assert.ok(Math.abs(+stem[3] - +stem[2]) >= 3.5 * d - 1e-6, `${where}: Hals mind. 3,5 Abstände lang`);
         }
-        assert.equal(/class="flag"/.test(n.body), n.value.startsWith('e'), `${where}: Fähnchen nur bei Achteln`);
+        // Fähnchen: eins bei Achteln, zwei bei Sechzehnteln, sonst keins
+        assert.equal((n.body.match(/class="flag"/g) ?? []).length, n.value.startsWith('e') ? 1 : n.value.startsWith('s') ? 2 : 0, `${where}: Fähnchen`);
         const dot = /<circle class="dot" cx="[-0-9.]+" cy="([-0-9.]+)"/.exec(n.body);
         assert.equal(!!dot, n.value.endsWith('.'), `${where}: Punkt`);
         if (dot) assert.ok(Math.abs(((L1 - (n.y + +dot[1])) / (d / 2)) % 2) === 1, `${where}: Punkt im Zwischenraum`);
@@ -282,4 +290,16 @@ test('Liedtext: lange Silben schieben die Noten auseinander, nichts überlappt',
 test('Liedtext: Sonderzeichen werden für SVG maskiert', () => {
   const svg = renderScoreLine(layoutScore({ time: [4, 4], melody: 'C4w', lyrics: 'a<b' }), 0);
   assert.match(svg, />a&lt;b</);
+});
+
+import { pickupBeats } from '../js/score.js';
+
+test('Auftakt: steht nie allein in der ersten Zeile, sondern mit dem ersten vollen Takt', () => {
+  for (const song of SONGS.filter((s) => pickupBeats(s))) {
+    for (const hands of ['both', 'right']) {
+      const layout = layoutScore(song, hands);
+      const first = layout.lines[0].notes.map((n) => n.measure);
+      assert.ok(first.includes(0) && first.includes(1), `${song.title} (${hands}): erste Zeile hat Takte ${[...new Set(first)].join(', ')}`);
+    }
+  }
 });

@@ -3,7 +3,7 @@
 import { CLEFS, germanName, helmholtzName, frequency, noteFromMidi, parseNote, midiNumber, keyOf, asFlat, sameKey, keyName } from './notes.js';
 import { Microphone } from './mic.js';
 import { SONGS } from './songs.js';
-import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats } from './score.js';
+import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats, pickupBeats } from './score.js';
 import { importAbc } from './abc.js';
 import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift, TEMPI, tempoAdvice, tempoLabel } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
@@ -348,7 +348,7 @@ function showSongs() {
     const del = song.imported ? `<button type="button" class="song-delete" data-delete="${song.id}" aria-label="${escapeHtml(song.title)} entfernen">Entfernen</button>` : '';
     return (
       `<div class="song-row"><button type="button" class="song-card" data-song="${song.id}"><b>${escapeHtml(song.title)}</b>` +
-      `<span>${escapeHtml(song.origin)}</span><span>${notes.length} Noten · ${helmholtzName(range[0].note)} bis ${helmholtzName(range[range.length - 1].note)} · ${song.time.join('/')}-Takt</span>` +
+      `<span>${escapeHtml(song.origin)}</span><span>${notes.length} Noten · ${helmholtzName(range[0].note)} bis ${helmholtzName(range[range.length - 1].note)} · ${song.time.join('/')}-Takt${pickupBeats(song) ? ' mit Auftakt' : ''}</span>` +
       (song.left ? '<span class="song-hands">🎹 mit linker Hand (Klaviersystem)</span>' : '') +
       `</button>${del}</div>`
     );
@@ -445,6 +445,8 @@ async function startRhythm() {
     sched.notes = sched.notes.filter((n) => ids.has(n.index)).map((n) => ({ ...n, at: n.at - first * barMs }));
     sched.totalMs = (last - first + 1) * barMs;
   }
+  // bis zur ersten Note: Einzähltakt (+ bei einem Auftakt der Anfang des ersten Takts)
+  const firstAt = sched.notes[0]?.at ?? 0;
   // Lied (bzw. Zeile) von vorn
   startSong(currentSong, lineFocus);
   locked = false;
@@ -467,16 +469,17 @@ async function startRhythm() {
     for (let b = 0; b * sched.beatMs < sched.totalMs - 1; b++) piano.click(audioStart + (b * sched.beatMs) / 1000, b % sched.perBar === 0, rhythm.bus);
   } else showToast('Ohne Ton – zähle selbst mit');
 
-  // Einzählen anzeigen
+  // Einzählen anzeigen – bei einem Auftakt weiterzählen bis kurz vor die erste Note („1 2 3 | 1 2 Los!“)
   ui.feedback.className = 'feedback';
-  for (let k = 0; k < sched.perBar; k++) {
+  const countBeats = sched.perBar + Math.floor(firstAt / sched.beatMs + 1e-6);
+  for (let k = 0; k < countBeats; k++) {
     rhythm.timers.push(
       setTimeout(() => {
-        ui.feedback.innerHTML = `<span class="count-in">${k + 1}</span>`;
+        ui.feedback.innerHTML = `<span class="count-in">${(k % sched.perBar) + 1}</span>`;
       }, leadMs + latency + k * sched.beatMs),
     );
   }
-  rhythm.timers.push(setTimeout(() => (ui.feedback.innerHTML = '<span class="count-in go">Los!</span>'), startPerf - perfNow - 40));
+  rhythm.timers.push(setTimeout(() => (ui.feedback.innerHTML = '<span class="count-in go">Los!</span>'), startPerf - perfNow + firstAt - 40));
 
   const tick = () => {
     if (!rhythm) return;

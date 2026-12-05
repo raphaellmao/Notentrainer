@@ -19,7 +19,11 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   mit „Anhören“. Liederbuch in `js/songs.js` – nur gemeinfreie Melodien, Notensatz in `js/score.js`. 12 Lieder: Alle meine
   Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
   Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
-  (Petzold, nur Oberstimme). Lieder mit Auftakt gehen noch nicht (Takte müssen voll sein).
+  (Petzold, nur Oberstimme); mit Auftakt: Happy Birthday (F-Dur), We Wish You a Merry Christmas (G-Dur), Für Elise (Anfang, 3/8).
+- **Auftakt:** Ist der erste Takt kürzer als die Taktart, ist er ein Auftakt (`pickupBeats` in `js/score.js`; im Liederbuch
+  zusätzlich `pickup` als Prüfwert). Im Takt zählt der erste Takt wie ein voller: Einzählen „1 2 3 | 1 2 Los!“, der Auftakt
+  kommt auf die 3 (`schedule` verschiebt um `leadMs`, Takt m beginnt immer bei m · Taktlänge – darauf baut „Zeile üben“).
+  Der Auftakt steht nie allein in einer Zeile; wird es zu eng, wird das Notenbild etwas breiter. Gilt auch für ABC-Importe.
 - **Im Takt spielen (Lieder):** Metronom zählt einen Takt ein, dann läuft das Lied im gewählten Tempo (50–120 % des
   Originaltempos). Die Auswertung nennt das Tempo (♩ = …) und empfiehlt wie beim Üben mit Metronom die nächste Stufe:
   schneller bei mindestens 85 % im Takt und 90 % richtig, langsamer bei weniger als der Hälfte im Takt oder vielen

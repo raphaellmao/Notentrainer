@@ -83,6 +83,15 @@ export const songNotes = (song) => parseMelody(song.melody).flat().filter((n) =>
 // Taktart → Länge eines Takts in Vierteln (6/8 = 3 Viertel)
 export const measureBeats = ([top, bottom]) => (top * 4) / bottom;
 
+// Auftakt: Ist der erste Takt kürzer als die Taktart, beginnt das Lied vor der ersten Eins.
+// → Länge des Auftakts in Vierteln, 0 ohne Auftakt (ein Lied aus nur einem Takt hat keinen).
+export function pickupBeats(song) {
+  const measures = parseMelody(song.melody);
+  if (measures.length < 2) return 0;
+  const first = measures[0].reduce((s, n) => s + n.beats, 0);
+  return first < measureBeats(song.time) - 1e-9 ? first : 0;
+}
+
 const advance = (n) => Math.max(19, 14 + 4 * n.beats); // horizontaler Platz einer Note
 const ACC_WIDTH = 9; // zusätzlicher Platz für ein Zeichen vor der Note
 const LYRIC_SIZE = 8; // Schriftgröße des Liedtexts (ein Linienabstand = 10)
@@ -214,19 +223,33 @@ export function layoutScore(song, hands = 'both') {
   });
   const natural = columns.map((cs) => SCORE.measurePad + cs.reduce((s, c) => s + c.width, 0) + 3);
   const ks = keySigWidth(song.key);
-  const lines = [];
-  let current = null;
-  natural.forEach((w, i) => {
-    const room = SCORE.lineContent - ks - (lines.length === 0 && !current ? SCORE.timeSigWidth : 0);
-    if (!current || current.width + w > current.room) {
-      current = { measures: [], width: 0, room };
-      lines.push(current);
-    }
-    current.measures.push(i);
-    current.width += w;
-  });
+  // Zeilen füllen. Ein Auftakt steht nie allein in einer Zeile – er gehört zum ersten vollen Takt.
+  // Passen beide nur sehr eng zusammen, wird das ganze Notenbild etwas breiter statt die Noten zu quetschen.
+  const hasPickup = pickupBeats(song) > 0;
+  const MIN_SCALE = 0.8;
+  const breakLines = (content) => {
+    const out = [];
+    let current = null;
+    natural.forEach((w, i) => {
+      const room = content - ks - (out.length === 0 && !current ? SCORE.timeSigWidth : 0);
+      const keepPickup = i === 1 && hasPickup && current?.measures.length === 1;
+      if (!current || (current.width + w > current.room && !keepPickup)) {
+        current = { measures: [], width: 0, room };
+        out.push(current);
+      }
+      current.measures.push(i);
+      current.width += w;
+    });
+    return out;
+  };
+  let content = SCORE.lineContent;
+  let lines = breakLines(content);
+  if (hasPickup && lines[0].width * MIN_SCALE > lines[0].room) {
+    content += Math.ceil(lines[0].width * MIN_SCALE - lines[0].room);
+    lines = breakLines(content);
+  }
 
-  const width = SCORE.clefArea + SCORE.lineContent + SCORE.right + (grand ? GRAND.brace : 0);
+  const width = SCORE.clefArea + content + SCORE.right + (grand ? GRAND.brace : 0);
   const dyBass = grand ? (lyrics ? GRAND.gapLyrics : GRAND.gap) : 0;
   const result = {
     width,

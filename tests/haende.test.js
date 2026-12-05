@@ -18,7 +18,9 @@ test('Begleitung: drei Lieder, Takte passen zur Melodie, nur Stammtöne bzw. Ton
     const right = parseMelody(song.melody);
     const left = parseMelody(song.left);
     assert.equal(left.length, right.length, `${song.id}: Taktzahl`);
-    left.forEach((m, i) => assert.equal(m.reduce((s, n) => s + n.beats, 0), measureBeats(song.time), `${song.id} Takt ${i + 1} links`));
+    // jeder Takt links so lang wie rechts (auch der Auftakt und der verkürzte Schlusstakt)
+    const len = (m) => m.reduce((s, n) => s + n.beats, 0);
+    left.forEach((m, i) => assert.equal(len(m), len(right[i]), `${song.id} Takt ${i + 1} links`));
     for (const n of left.flat().filter((x) => !x.rest)) {
       assert.ok(midiNumber(n.note) >= midiNumber('C2') && midiNumber(n.note) <= midiNumber('C4'), `${song.id}: ${n.note}`);
     }

@@ -1,7 +1,7 @@
 // Rhythmus: „Im Takt spielen“ – Zeitplan eines Lieds und Bewertung der Zeitpunkte.
 // Reine Rechnung ohne DOM. Alle Zeiten in Millisekunden ab dem ersten Schlag nach dem Einzählen.
 
-import { parseMelody, songEvents } from './score.js';
+import { parseMelody, songEvents, pickupBeats, measureBeats } from './score.js';
 
 // Schlag des Metronoms je Taktart: bei 6/8, 9/8, 12/8 die punktierte Viertel, sonst der Nenner
 export function metronomeBeat([top, bottom]) {
@@ -12,18 +12,23 @@ export function metronomeBeat([top, bottom]) {
 
 // Wann ist jedes Ereignis (Note bzw. Zusammenklang beider Hände) fällig? factor: Tempo-Faktor
 // (0,6 = langsamer), hands: 'right' | 'left' | 'both' (nur bei Liedern mit linker Hand)
+// Zeit 0 ist immer eine Eins: Bei einem Auftakt zählt der erste Takt wie ein voller Takt, der Auftakt
+// steht an seinem Ende (3/4 mit einer Viertel Auftakt: „1, 2“ – Auftakt auf „3“). Takt m beginnt so
+// immer bei m · Taktlänge.
 export function schedule(song, factor = 1, hands = 'both') {
   const quarterMs = 60000 / (song.tempo * factor);
+  const pickup = pickupBeats(song);
+  const lead = pickup ? measureBeats(song.time) - pickup : 0; // leerer Anfang des ersten Takts (Viertel)
   const notes = songEvents(song, hands).map((e) => ({
     index: e.index,
     note: e.notes[0].note,
     notes: e.notes.map((n) => n.note),
-    at: e.at * quarterMs,
+    at: (e.at + lead) * quarterMs,
     durMs: e.beats * quarterMs, // inkl. Haltebogen
   }));
-  const totalMs = parseMelody(song.melody).flat().reduce((s, n) => s + n.beats, 0) * quarterMs;
+  const totalMs = (parseMelody(song.melody).flat().reduce((s, n) => s + n.beats, 0) + lead) * quarterMs;
   const { beatQuarters, perBar } = metronomeBeat(song.time);
-  return { quarterMs, beatMs: beatQuarters * quarterMs, perBar, notes, totalMs };
+  return { quarterMs, beatMs: beatQuarters * quarterMs, perBar, notes, totalMs, leadMs: lead * quarterMs };
 }
 
 // Spielraum für „im Takt“: ein Fünftel einer Viertel, mindestens 90, höchstens 180 ms

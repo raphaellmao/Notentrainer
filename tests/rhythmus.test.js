@@ -137,3 +137,35 @@ test('Tempo-Empfehlung: schneller nur wenn fast alles im Takt und richtig, langs
   assert.equal(tempoAdvice({ ok: 0, total: 0, correct: 0 }, 0.8), null);
   assert.equal(tempoAdvice({ ok: 27, total: 27, correct: 27 }, 0.75), null); // unbekannte Stufe
 });
+
+import { pickupBeats } from '../js/score.js';
+
+test('Auftakt: wird am kurzen ersten Takt erkannt', () => {
+  assert.equal(pickupBeats({ melody: 'G4q | C5h. | C5h', time: [3, 4] }), 1);
+  assert.equal(pickupBeats({ melody: 'E5s D#5s | A4q.', time: [3, 8] }), 0.5);
+  assert.equal(pickupBeats({ melody: 'C4q D4q E4q F4q | G4w', time: [4, 4] }), 0);
+  assert.equal(pickupBeats({ melody: 'C4q D4q', time: [4, 4] }), 0, 'ein einzelner Takt ist kein Auftakt');
+  for (const song of SONGS) assert.equal(pickupBeats(song), song.pickup ?? 0, song.title);
+});
+
+test('Auftakt im Takt: Happy Birthday (3/4, Viertel 600 ms) – Auftakt auf „3“, „birth“ auf der Eins von Takt 2', () => {
+  const s = schedule(SONGS.find((x) => x.id === 'birthday'), 1, 'right');
+  assert.equal(s.quarterMs, 600);
+  assert.equal(s.leadMs, 1200); // erster Takt: „1, 2“ leer
+  // Hap- (punktierte Achtel) py (Sechzehntel) | birth day to
+  assert.deepEqual(s.notes.slice(0, 5).map((n) => n.at), [1200, 1650, 1800, 2400, 3000]);
+  // Takt m beginnt bei m · 1800 ms: Takt 2 („you“, Halbe) bei 3600
+  assert.equal(s.notes[5].at, 3600);
+  // 8 volle Takte + Schlusstakt mit 2 Vierteln = 26 Viertel
+  assert.equal(s.totalMs, 26 * 600);
+  // ohne Auftakt bleibt alles wie bisher
+  assert.equal(schedule(SONGS.find((x) => x.id === 'entchen')).leadMs, 0);
+});
+
+test('Auftakt im Takt: Für Elise (3/8) – Metronom auf Achteln, Auftakt (zwei Sechzehntel) auf der 3. Achtel', () => {
+  const s = schedule(SONGS.find((x) => x.id === 'elise'), 1);
+  assert.equal(s.quarterMs, 1000);
+  assert.equal(s.beatMs, 500);
+  assert.equal(s.perBar, 3);
+  assert.deepEqual(s.notes.slice(0, 3).map((n) => n.at), [1000, 1250, 1500]); // dis auf der Eins von Takt 2 … e¹ bei 1500
+});

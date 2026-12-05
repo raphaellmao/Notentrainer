@@ -6,6 +6,8 @@
 // Schreibweise: Note + Wert (w Ganze, h Halbe, q Viertel, e Achtel, Punkt = punktiert), Takte mit „|“.
 // left: Begleitung für die linke Hand (Bassschlüssel, gleiche Takte) – eigene einfache Bearbeitung.
 // lyrics: eine Silbe je angeschlagener Note, Silben mit „-“ getrennt, „_“ = Silbe wird weitergesungen.
+// pickup: Auftakt in Vierteln – der erste Takt ist dann so kurz, der letzte meist um so viel kürzer
+// (wird im Test geprüft; die App erkennt den Auftakt selbst am kurzen ersten Takt).
 
 export const SONGS = [
   {
@@ -124,6 +126,20 @@ export const SONGS = [
       'G4q G4q A4q B4q | C5q B4q A4q G4q | F#4q D4q E4q F#4q | G4h G4h',
   },
   {
+    id: 'birthday',
+    title: 'Happy Birthday',
+    origin: 'Mildred und Patty Hill (1893), F-Dur mit einem b – mit Auftakt',
+    time: [3, 4],
+    key: 'F',
+    pickup: 1,
+    tempo: 100,
+    lyrics: 'Hap-py birth-day to you, hap-py birth-day to you, hap-py birth-day dear Ma-ry, hap-py birth-day to you.',
+    left: 'zq | F3h. | C3h. | C3h. | F3h. | F3h. | C3q Bb3h | F3h C3q | F3h',
+    melody:
+      'C4e. C4s | D4q C4q F4q | E4h C4e. C4s | D4q C4q G4q | F4h C4e. C4s | ' +
+      'C5q A4q F4q | E4q D4q Bb4e. Bb4s | A4q F4q G4q | F4h',
+  },
+  {
     id: 'jinglebells',
     title: 'Jingle Bells',
     origin: 'James Lord Pierpont (1857), Refrain',
@@ -136,6 +152,20 @@ export const SONGS = [
       'F4q F4q F4q. F4e | F4q E4q E4q E4e E4e | E4q D4q D4q E4q | D4h G4h | ' +
       'E4q E4q E4h | E4q E4q E4h | E4q G4q C4q. D4e | E4w | ' +
       'F4q F4q F4q F4q | F4q E4q E4q E4e E4e | G4q G4q F4q D4q | C4w',
+  },
+  {
+    id: 'merrychristmas',
+    title: 'We Wish You a Merry Christmas',
+    origin: 'Englisches Weihnachtslied, G-Dur mit einem ♯ – mit Auftakt',
+    time: [3, 4],
+    key: 'G',
+    pickup: 1,
+    tempo: 120,
+    lyrics: 'We wish you a mer-ry Christ-mas, we wish you a mer-ry Christ-mas, we wish you a mer-ry Christ-mas and a hap-py new year.',
+    left: 'zq | G3h. | C3h. | A3h. | D3h. | B3h. | E3h. | C3q D3h | G3h',
+    melody:
+      'D4q | G4q G4e A4e G4e F#4e | E4q E4q E4q | A4q A4e B4e A4e G4e | F#4q D4q D4q | ' +
+      'B4q B4e C5e B4e A4e | G4q E4q D4e D4e | E4q A4q F#4q | G4h',
   },
   {
     id: 'freude',
@@ -162,5 +192,16 @@ export const SONGS = [
       'C5q D5e C5e B4e A4e | B4q C5e B4e A4e G4e | F#4q G4e A4e B4e G4e | A4h. | ' +
       'D5q G4e A4e B4e C5e | D5q G4q G4q | E5q C5e D5e E5e F#5e | G5q G4q G4q | ' +
       'C5q D5e C5e B4e A4e | B4q C5e B4e A4e G4e | A4q B4e A4e G4e F#4e | G4h.',
+  },
+  {
+    id: 'elise',
+    title: 'Für Elise (Anfang)',
+    origin: 'Ludwig van Beethoven (1810), Anfang der rechten Hand – 3/8-Takt mit Auftakt',
+    time: [3, 8],
+    pickup: 0.5,
+    tempo: 60,
+    melody:
+      'E5s D#5s | E5s D#5s E5s B4s D5s C5s | A4e zs C4s E4s A4s | B4e zs E4s G#4s B4s | C5e zs E4s E5s D#5s | ' +
+      'E5s D#5s E5s B4s D5s C5s | A4e zs C4s E4s A4s | B4e zs E4s C5s B4s | A4q',
   },
 ];
