@@ -269,6 +269,7 @@ export class Trainer {
     this.roundLength = this.sequence.length;
     this.position = 0;
     this.pending = null;
+    this.tries = 0;
     this.current = this.sequence[0];
     this.previous = this.sequence[this.sequence.length - 1];
     return this.sequence;
@@ -278,6 +279,7 @@ export class Trainer {
     const pick = this.level === 'tonarten' ? pickKeyItem : pickNext;
     this.current = pick(this.pool, this.stats, this.previous, this.rng);
     this.previous = this.current;
+    this.tries = 0;
     return this.current;
   }
 
@@ -288,6 +290,7 @@ export class Trainer {
     this.position = 0;
     this.current = this.sequence[0];
     this.previous = this.sequence[length - 1];
+    this.tries = 0;
     return this.sequence;
   }
 
@@ -295,6 +298,7 @@ export class Trainer {
   advance() {
     this.position += 1;
     this.pending = null;
+    this.tries = 0;
     this.current = this.sequence?.[this.position] ?? null;
     return this.current;
   }
@@ -303,8 +307,27 @@ export class Trainer {
   skip() {
     const item = this.current;
     this.pending = null;
+    this.tries = 0;
     this.answers.push({ item, tapped: null, correct: false, ms: 0, missed: true, unlocked: [] });
     return { correct: false, item, unlocked: [], done: this.answers.length >= this.roundLength };
+  }
+
+  // Warte-Modus (am Klavier): falsche Taste, aber die Aufgabe bleibt stehen, bis die richtige kommt.
+  // Die Note zählt einmal als Fehler (Statistik beim ersten Fehlversuch); die spätere richtige Antwort beendet
+  // die Aufgabe als „falsch“ (für Runde und Auswertung), ohne die Statistik ein zweites Mal zu verändern.
+  // → { miss: true, item, tries } oder null, wenn die Taste doch passt (dann normal answer() aufrufen)
+  miss(tapped, ms) {
+    const item = this.current;
+    if (!item) return null;
+    const targets = item.notes?.length > 1 ? (this.pending ?? item.notes) : [item];
+    if (targets.some((n) => sameKey(tapped, n.note))) return null;
+    if (item.notes?.length > 1 && item.notes.some((n) => sameKey(tapped, n.note))) return { ignored: true, item }; // schon gedrückt
+    this.tries = (this.tries ?? 0) + 1;
+    if (this.tries === 1) {
+      recordAnswer(this.stats, targets[0], false, ms);
+      saveStats(this.storage, this.stats);
+    }
+    return { miss: true, item, tries: this.tries };
   }
 
   // tapped: Note der angetippten Taste (schwarze Tasten zählen immer als falsch)
@@ -313,11 +336,16 @@ export class Trainer {
     const item = this.current;
     if (item.notes?.length > 1) return this.answerChord(tapped, ms, anyOf);
     const correct = sameKey(tapped, item.note); // Fis und Ges sind dieselbe Taste
-    recordAnswer(this.stats, item, correct, ms);
-    saveStats(this.storage, this.stats);
+    // nach Fehlversuchen im Warte-Modus: richtig gespielt, aber die Aufgabe zählt als Fehler (schon in der Statistik)
+    const afterMiss = correct && this.tries > 0;
+    if (!afterMiss) {
+      recordAnswer(this.stats, item, correct, ms);
+      saveStats(this.storage, this.stats);
+    }
+    this.tries = 0;
     const unlocked = this.level === 'aufbau' ? this.unlockIfReady(item.clef) : [];
-    this.answers.push({ item, tapped, correct, ms, unlocked });
-    return { correct, item, unlocked, done: this.answers.length >= this.roundLength };
+    this.answers.push({ item, tapped, correct: correct && !afterMiss, ms, unlocked });
+    return { correct, afterMiss, item, unlocked, done: this.answers.length >= this.roundLength };
   }
 
   // Zusammenklang: jede richtige Taste zählt einzeln, das Ereignis ist erst mit allen Tasten geschafft.
@@ -333,8 +361,10 @@ export class Trainer {
       saveStats(this.storage, this.stats);
       this.pending = anyOf ? [] : this.pending.filter((n) => n !== hit);
       if (this.pending.length) return { correct: true, partial: true, item: chord, notes, hit, missing: [...this.pending], unlocked: [], done: false };
-      this.answers.push({ item: chord, tapped, correct: true, ms, unlocked: [] });
-      return { correct: true, item: chord, notes, hit, missing: [], unlocked: [], done: done() };
+      const afterMiss = this.tries > 0;
+      this.tries = 0;
+      this.answers.push({ item: chord, tapped, correct: !afterMiss, ms, unlocked: [] });
+      return { correct: true, afterMiss, item: chord, notes, hit, missing: [], unlocked: [], done: done() };
     }
     // dieselbe Taste ein zweites Mal: nichts passiert
     if (notes.some((n) => sameKey(tapped, n))) return { ignored: true, correct: true, partial: true, item: chord, notes, missing: [...this.pending], unlocked: [], done: false };

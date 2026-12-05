@@ -73,6 +73,7 @@
         </div>
         <div class="songbar-actions">
           <button type="button" class="link-btn" id="song-listen">▶ Anhören</button>
+          <button type="button" class="link-btn" id="section-btn" aria-expanded="false" aria-controls="section-panel" title="Abschnitt üben: Takte wählen">Takte</button>
           <button type="button" class="rhythm-btn" id="rhythm-btn">♩ Im Takt<span class="long"> spielen</span></button>
           <select id="rhythm-tempo" aria-label="Tempo (Anteil am Originaltempo)">
             <option value="0.5">50 %</option>
@@ -84,6 +85,12 @@
             <option value="1.1">110 %</option>
             <option value="1.2">120 %</option>
           </select>
+        </div>
+        <div class="section-panel" id="section-panel" hidden>
+          <label>Takt <select id="sec-from" aria-label="Abschnitt von Takt"></select></label>
+          <label>bis <select id="sec-to" aria-label="Abschnitt bis Takt"></select></label>
+          <button type="button" class="primary" id="sec-go">Üben</button>
+          <button type="button" class="link-btn" id="sec-all">Ganzes Lied</button>
         </div>
       </div>
       <div class="paper" id="staff"></div>

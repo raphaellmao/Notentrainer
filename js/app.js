@@ -31,7 +31,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.22.1';
+const APP_VERSION = '1.23.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -100,6 +100,10 @@ const ui = {
   sumRhythmBox: $('#sum-rhythm-box'),
   sumRhythmHint: $('#sum-rhythm-hint'),
   sumTempo: $('#sum-tempo'),
+  sectionBtn: $('#section-btn'),
+  sectionPanel: $('#section-panel'),
+  secFrom: $('#sec-from'),
+  secTo: $('#sec-to'),
   rhythmBtn: $('#rhythm-btn'),
   rhythmTempo: $('#rhythm-tempo'),
   songListen: $('#song-listen'),
@@ -317,7 +321,7 @@ function startRound() {
   stopRhythm();
   clearTimeout(timer);
   songOffset = 0;
-  lineFocus = null;
+  focus = null;
   trainer.configure(settings.mode, settings.level);
   ui.songbar.hidden = settings.level !== 'lieder';
   ui.otherSong.hidden = settings.level !== 'lieder';
@@ -338,7 +342,8 @@ let currentSong = null;
 let playbackUntil = 0; // während „Anhören“ zählt das Mikrofon nicht
 let playback = null; // Vorspielen läuft: { bus, timer, micWasOn }
 let micQueue = null; // im Mikrofon-Modus während der kurzen Sperre gehörte Note
-let lineFocus = null; // Zeile üben: Nummer der Zeile, sonst null (ganzes Lied)
+// Abschnitt üben: { from, to } (Takte, ab 0, einschließlich) – bei „Zeile üben“ zusätzlich line; null = ganzes Lied
+let focus = null;
 let songOffset = 0; // Nummer des ersten Ereignisses der Runde (beim Zeile-Üben > 0)
 const pos = () => songOffset + trainer.position; // Ereignis im Lied (für Markierung und Cursor)
 
@@ -370,26 +375,54 @@ const eventItem = (e) => ({
   notes: e.notes.length > 1 ? e.notes.map((n) => ({ clef: n.clef, note: n.note })) : undefined,
 });
 
-// line: nur diese Zeile üben (Nummer), sonst das ganze Lied
-function startSong(song, line = null) {
+// Ereignisse (Nummern), deren Noten in den Takten from…to stehen
+function eventsInBars(layout, from, to) {
+  return new Set(layout.lines.flatMap((l) => l.notes).filter((n) => n.index !== undefined && !n.passive && n.measure >= from && n.measure <= to).map((n) => n.index));
+}
+
+// Takt-Nummer zum Anzeigen: wie im Notendruck – ein Auftakt ist „Auftakt“, der erste volle Takt ist 1
+const barLabel = (song, mi) => (pickupBeats(song) ? (mi === 0 ? 'Auftakt' : String(mi)) : String(mi + 1));
+const sectionLabel = (song, f) => (f.from === f.to ? `Takt ${barLabel(song, f.from)}` : `Takt ${barLabel(song, f.from)}–${barLabel(song, f.to)}`);
+
+// part: null (ganzes Lied), Nummer einer Zeile („Zeile üben“) oder { from, to } (Abschnitt, Takte ab 0)
+function startSong(song, part = null) {
   stopPlayback();
   micQueue = null;
   currentSong = song;
   const hands = handsFor(song, settings.hands);
   songLayout = layoutScore(song, hands);
   let events = songEvents(song, hands);
-  lineFocus = line !== null && songLayout.lines[line] ? line : null;
-  if (lineFocus !== null) {
-    const ids = new Set(songLayout.lines[lineFocus].notes.map((n) => n.index).filter((i) => i !== undefined));
-    events = events.filter((e) => ids.has(e.index));
+  focus = null;
+  if (typeof part === 'number' && songLayout.lines[part]) {
+    const bars = songLayout.lines[part].notes.map((n) => n.measure).concat(songLayout.lines[part].rests.map((r) => r.measure));
+    focus = { from: Math.min(...bars), to: Math.max(...bars), line: part };
+  } else if (part && typeof part === 'object') {
+    const last = parseMelody(song.melody).length - 1;
+    const from = Math.max(0, Math.min(last, part.from));
+    focus = { from, to: Math.max(from, Math.min(last, part.to)), line: part.line };
+  }
+  if (focus) {
+    const ids = eventsInBars(songLayout, focus.from, focus.to);
+    const inside = events.filter((e) => ids.has(e.index));
+    if (inside.length) events = inside;
+    else {
+      showToast('In diesem Abschnitt ist für die gewählte Hand nichts zu spielen – ganzes Lied.');
+      focus = null;
+    }
   }
   songOffset = events[0]?.index ?? 0;
   trainer.startSong(events.map(eventItem));
   seqStates = [];
   ui.hands.hidden = !song.left;
   ui.hands.value = settings.hands;
-  ui.songTitle.textContent = lineFocus === null ? song.title : `${song.title} · Zeile ${lineFocus + 1} üben`;
-  document.body.dataset.line = lineFocus === null ? '' : String(lineFocus + 1);
+  ui.songTitle.textContent = !focus
+    ? song.title
+    : focus.line !== undefined
+      ? `${song.title} · Zeile ${focus.line + 1} üben`
+      : `${song.title} · ${sectionLabel(song, focus)}`;
+  document.body.dataset.line = focus?.line !== undefined ? String(focus.line + 1) : '';
+  document.body.dataset.section = focus ? `${focus.from + 1}-${focus.to + 1}` : '';
+  closeSectionPanel();
   ui.songbar.hidden = false;
   setView('play');
   drawSequence(pos());
@@ -458,15 +491,13 @@ async function startRhythm() {
   piano.unlock();
   if (piano.ctx && piano.ctx.state !== 'running') await piano.ctx.resume().catch(() => {});
   const sched = schedule(currentSong, settings.rhythmTempo, handsFor(currentSong, settings.hands));
-  if (lineFocus !== null) {
-    // nur die geübte Zeile: ab ihrem ersten Takt, ein Takt Einzählen wie sonst
-    const line = layoutScore(currentSong, handsFor(currentSong, settings.hands)).lines[lineFocus];
-    const measures = line.notes.map((n) => n.measure).concat(line.rests.map((r) => r.measure));
-    const first = Math.min(...measures);
-    const last = Math.max(...measures);
+  if (focus) {
+    // nur der geübte Abschnitt (Zeile oder Takte): ab seinem ersten Takt, ein Takt Einzählen wie sonst
+    const first = focus.from;
+    const last = focus.to;
     const from = sched.barStartsMs[first];
     const to = sched.barStartsMs[last + 1] ?? sched.totalMs;
-    const ids = new Set(line.notes.map((n) => n.index).filter((i) => i !== undefined));
+    const ids = eventsInBars(layoutScore(currentSong, handsFor(currentSong, settings.hands)), first, last);
     sched.notes = sched.notes.filter((n) => ids.has(n.index)).map((n) => ({ ...n, at: n.at - from }));
     sched.barStartsMs = sched.barStartsMs.slice(first, last + 1).map((t) => t - from);
     sched.totalMs = to - from;
@@ -474,7 +505,7 @@ async function startRhythm() {
   // bis zur ersten Note: Einzähltakt (+ bei einem Auftakt der Anfang des ersten Takts)
   const firstAt = sched.notes[0]?.at ?? 0;
   // Lied (bzw. Zeile) von vorn
-  startSong(currentSong, lineFocus);
+  startSong(currentSong, focus);
   locked = false;
   const countInMs = sched.perBar * sched.beatMs;
   const leadMs = 250;
@@ -1306,11 +1337,22 @@ function renderLineChoices() {
   const errors = lineErrors();
   const button = (li, text) => `<button type="button" class="secondary line-btn" data-line="${li}">${text}</button>`;
   let html = '';
-  if (lineFocus !== null) {
-    const next = lineFocus + 1 < songLayout.lines.length ? lineFocus + 1 : null;
+  if (focus && focus.line !== undefined) {
+    const line = focus.line;
+    const next = line + 1 < songLayout.lines.length ? line + 1 : null;
     html =
-      `<p><b>${errors.size ? 'Diese Zeile hat noch gehakt.' : `Zeile ${lineFocus + 1} sitzt!`}</b> „Nochmal“ übt sie noch einmal.</p>` +
+      `<p><b>${errors.size ? 'Diese Zeile hat noch gehakt.' : `Zeile ${line + 1} sitzt!`}</b> „Nochmal“ übt sie noch einmal.</p>` +
       (next !== null ? button(next, `Zeile ${next + 1} üben`) : '') +
+      button('all', 'Ganzes Lied');
+  } else if (focus) {
+    // Abschnitt: nochmal, der nächste gleich lange Abschnitt, ganzes Lied
+    const bars = parseMelody(currentSong.melody).length;
+    const len = focus.to - focus.from + 1;
+    const next = focus.to + 1 < bars ? { from: focus.to + 1, to: Math.min(bars - 1, focus.to + len) } : null;
+    const wrong = new Set(seqStates.map((s, i) => (s === 'wrong' ? i : -1)).filter((i) => i >= 0)).size;
+    html =
+      `<p><b>${wrong ? `${sectionLabel(currentSong, focus)} hat noch gehakt.` : `${sectionLabel(currentSong, focus)} sitzt!`}</b> „Nochmal“ übt den Abschnitt noch einmal.</p>` +
+      (next ? `<button type="button" class="secondary line-btn" data-from="${next.from}" data-to="${next.to}">Weiter: ${sectionLabel(currentSong, next)}</button>` : '') +
       button('all', 'Ganzes Lied');
   } else if (errors.size) {
     html =
@@ -1393,7 +1435,7 @@ $('#song-listen').addEventListener('click', playSong);
 ui.rhythmBtn.addEventListener('click', () => {
   if (rhythm) {
     stopRhythm();
-    startSong(currentSong, lineFocus);
+    startSong(currentSong, focus);
   } else startRhythm();
 });
 ui.rhythmTempo.value = String(settings.rhythmTempo);
@@ -1410,7 +1452,7 @@ ui.sumTempo.addEventListener('click', (event) => {
   settings.rhythmTempo = Number(b.dataset.tempo);
   ui.rhythmTempo.value = String(settings.rhythmTempo);
   saveSettings();
-  startSong(currentSong, lineFocus);
+  startSong(currentSong, focus);
   startRhythm();
 });
 ui.hands.addEventListener('change', () => {
@@ -1418,7 +1460,7 @@ ui.hands.addEventListener('change', () => {
   saveSettings();
   stopRhythm();
   clearTimeout(timer);
-  if (currentSong) startSong(currentSong, lineFocus);
+  if (currentSong) startSong(currentSong, focus);
   if (mic.active && settings.hands === 'both') showToast('Mit Mikrofon zählt bei Zusammenklängen schon ein erkannter Ton.');
 });
 
@@ -1428,13 +1470,51 @@ ui.sound.addEventListener('click', () => {
   syncControls();
 });
 
-ui.again.addEventListener('click', () => (lineFocus !== null && currentSong ? startSong(currentSong, lineFocus) : startRound()));
+ui.again.addEventListener('click', () => (focus && currentSong ? startSong(currentSong, focus) : startRound()));
 ui.sumLines.addEventListener('click', (event) => {
+  if (!currentSong) return;
+  const sec = event.target.closest('[data-from]');
+  if (sec) return startSong(currentSong, { from: Number(sec.dataset.from), to: Number(sec.dataset.to) });
   const b = event.target.closest('[data-line]');
-  if (!b || !currentSong) return;
+  if (!b) return;
   const line = b.dataset.line === 'all' ? null : Number(b.dataset.line);
   startSong(currentSong, line);
 });
+
+// --- Abschnitt üben: Takte von … bis … wählen ---
+function closeSectionPanel() {
+  ui.sectionPanel.hidden = true;
+  ui.sectionBtn.setAttribute('aria-expanded', 'false');
+}
+function openSectionPanel() {
+  if (!currentSong || !songLayout) return;
+  stopRhythm();
+  const bars = parseMelody(currentSong.melody).length;
+  const options = Array.from({ length: bars }, (_, mi) => `<option value="${mi}">${barLabel(currentSong, mi)}</option>`).join('');
+  ui.secFrom.innerHTML = options;
+  ui.secTo.innerHTML = options;
+  // Vorschlag: der laufende Abschnitt, sonst ab dem Takt der aktuellen Note vier Takte
+  const curBar = songLayout.lines.flatMap((l) => l.notes).find((n) => n.index === pos())?.measure ?? 0;
+  const from = focus ? focus.from : curBar;
+  const to = focus ? focus.to : Math.min(bars - 1, from + 3);
+  ui.secFrom.value = String(from);
+  ui.secTo.value = String(to);
+  ui.sectionPanel.hidden = false;
+  ui.sectionBtn.setAttribute('aria-expanded', 'true');
+}
+ui.sectionBtn.addEventListener('click', () => (ui.sectionPanel.hidden ? openSectionPanel() : closeSectionPanel()));
+// „bis“ nie vor „von“
+ui.secFrom.addEventListener('change', () => {
+  if (Number(ui.secTo.value) < Number(ui.secFrom.value)) ui.secTo.value = ui.secFrom.value;
+});
+ui.secTo.addEventListener('change', () => {
+  if (Number(ui.secTo.value) < Number(ui.secFrom.value)) ui.secFrom.value = ui.secTo.value;
+});
+$('#sec-go').addEventListener('click', () => {
+  if (!currentSong) return;
+  startSong(currentSong, { from: Number(ui.secFrom.value), to: Number(ui.secTo.value) });
+});
+$('#sec-all').addEventListener('click', () => currentSong && startSong(currentSong, null));
 ui.micBtn.addEventListener('click', () => (mic.active ? stopMic() : startMic()));
 ui.overviewBtn.addEventListener('click', () => (document.body.dataset.view === 'overview' ? closeOverview() : showOverview()));
 ui.overviewBack.addEventListener('click', closeOverview);
