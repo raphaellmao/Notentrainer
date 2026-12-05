@@ -644,7 +644,7 @@ body[data-view="mictest"] .keys { display: none; }
 
 /* --- Liedtext unter den Noten --- */
 /* --- Beide Hände --- */
-.score .note.passive { opacity: 0.38; }
+.score .note.passive, .score .beam.passive { opacity: 0.38; }
 .song-card .song-hands { color: var(--accent); font-weight: 600; }
 .feedback.partial .played { color: var(--muted); }
 /* Klaviersystem ist höher als ein System: im Hochformat etwas Höhe von der Klaviatur (weniger, breitere Tasten) */

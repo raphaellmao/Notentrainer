@@ -197,6 +197,14 @@ export function layoutScore(song, hands = 'both') {
       if (passive) n.passive = true;
     }
   });
+  // Balken-Gruppen je Stimme und Takt (ein Auftakt zählt vom Taktende her)
+  const pickup = pickupBeats(song);
+  parsed.forEach((measures, vi) =>
+    measures.forEach((m, mi) => {
+      const offset = mi === 0 && pickup ? measureBeats(song.time) - pickup : 0;
+      beamGroups(m, song.time, offset).forEach((g, gi) => g.forEach((n) => (n.beam = `${vi}-${mi}-${gi}`)));
+    }),
+  );
 
   const columns = parsed[0].map((_, mi) => {
     const cols = new Map();
@@ -287,7 +295,7 @@ export function layoutScore(song, hands = 'both') {
         x += natural[mi] * scale;
         bars.push(x);
       }
-      return { index: li, first: li === 0, last, notes, rests, bars };
+      return { index: li, first: li === 0, last, notes, rests, bars, beams: beamLine(notes) };
     }),
   };
   if (grand) Object.assign(result, grandBounds(result));
@@ -300,12 +308,115 @@ function grandBounds(layout) {
   const all = layout.lines.flatMap((l) => l.notes);
   const middle = stepY(4);
   const reach = (n) => Math.max(SCORE.stemLength, n.stemUp ? n.y - middle : middle - n.y) + 2;
-  const tops = all.filter((n) => n.staff === 'treble').map((n) => Math.min(n.y - 7, n.value !== 'w' && n.stemUp ? n.y - reach(n) : Infinity));
-  const bottoms = all.filter((n) => n.staff === 'bass').map((n) => Math.max(n.y + 7, n.value !== 'w' && !n.stemUp ? n.y + reach(n) : -Infinity));
+  const stemTop = (n) => (n.beamed ? n.stemEnd - 1 : n.y - reach(n));
+  const stemBottom = (n) => (n.beamed ? n.stemEnd + 1 : n.y + reach(n));
+  const tops = all.filter((n) => n.staff === 'treble').map((n) => Math.min(n.y - 7, n.value !== 'w' && n.stemUp ? stemTop(n) : Infinity));
+  const bottoms = all.filter((n) => n.staff === 'bass').map((n) => Math.max(n.y + 7, n.value !== 'w' && !n.stemUp ? stemBottom(n) : -Infinity));
   const top = Math.floor(Math.min(GRAND.clefTop, ...tops));
   const bottom = Math.ceil(layout.dyBass + Math.max(stepY(0) + 6, ...bottoms));
   return { top, height: bottom - top };
 }
+
+
+// --- Balken: Achtel und Sechzehntel eines Schlags werden verbunden ---
+// Gruppen bilden sich je Schlag: im 2/4-, 3/4-, 4/4-Takt je Viertel, in 3/8, 6/8, 9/8, 12/8 je punktierte Viertel.
+// Pausen unterbrechen eine Gruppe, eine einzelne Achtel behält ihr Fähnchen. Ein Auftakt zählt vom Taktende her.
+export const BEAM = { thickness: 4.5, gap: 7.5, stub: 8, maxRise: 5 };
+const beamUnit = ([top, bottom]) => (bottom === 8 && top % 3 === 0 ? 1.5 : 4 / bottom >= 1 ? 1 : 4 / bottom);
+const beamable = (n) => !n.rest && (n.value === 'e' || n.value === 's');
+
+// measure: Noten eines Takts; offset: Zeit vor der ersten Note (Auftakt); → Gruppen (Arrays von Noten, je ≥ 2)
+export function beamGroups(measure, time, offset = 0) {
+  const unit = beamUnit(time);
+  const groups = [];
+  let current = [];
+  let currentBeat = null;
+  let t = offset;
+  const close = () => {
+    if (current.length >= 2) groups.push(current);
+    current = [];
+    currentBeat = null;
+  };
+  for (const n of measure) {
+    const beat = Math.floor(t / unit + 1e-9);
+    const endsInBeat = Math.floor((t + n.beats) / unit - 1e-9) === beat;
+    if (beamable(n) && endsInBeat) {
+      if (currentBeat !== beat) close();
+      current.push(n);
+      currentBeat = beat;
+    } else close();
+    t += n.beats;
+  }
+  close();
+  return groups;
+}
+
+// Halsrichtung einer Gruppe: nach der Note, die am weitesten von der Mittellinie entfernt ist
+// (gleich weit oben und unten → Hals nach unten, wie bei einer Note auf der Mittellinie)
+export function beamStemUp(steps) {
+  const far = Math.max(...steps.map((s) => Math.abs(s - 4)));
+  return !steps.some((s) => s >= 4 && s - 4 === far);
+}
+
+// Balken einer Zeile berechnen: setzt bei jeder Note der Gruppe stemUp, stemEnd (absolutes y) und beamed;
+// liefert die Balken als Vierecke { id, staff, passive, points: [[x,y]…] }.
+function beamLine(notes) {
+  const byId = new Map();
+  for (const n of notes) if (n.beam) (byId.get(n.beam) ?? byId.set(n.beam, []).get(n.beam)).push(n);
+  const beams = [];
+  const middle = stepY(4);
+  for (const [id, group] of byId) {
+    if (group.length < 2) continue;
+    const up = beamStemUp(group.map((n) => n.step));
+    const sx = (n) => n.x + (up ? STEM_X : -STEM_X);
+    // wie ein einzelner Hals: beginnt 1 neben dem Kopf, mind. stemLength lang, bei Noten weit außen bis zur Mittellinie
+    const want = (n) => (up ? Math.min(n.y - 1 - SCORE.stemLength, middle - 1) : Math.max(n.y + 1 + SCORE.stemLength, middle + 1));
+    const a = group[0];
+    const z = group[group.length - 1];
+    // leichte Schräge in Richtung der Melodie, höchstens ein halber Linienabstand
+    const rise = Math.max(-BEAM.maxRise, Math.min(BEAM.maxRise, (z.y - a.y) / 2));
+    const k = rise / (sx(z) - sx(a));
+    const base = (n) => want(n) - k * (sx(n) - sx(a));
+    const b = up ? Math.min(...group.map(base)) : Math.max(...group.map(base)); // kein Hals kürzer als gewünscht
+    const yAt = (x) => b + k * (x - sx(a));
+    for (const n of group) {
+      n.stemUp = up;
+      n.beamed = true;
+      n.stemEnd = +yAt(sx(n)).toFixed(2);
+    }
+    const t = up ? BEAM.thickness : -BEAM.thickness; // Balken wächst vom Halsende zum Kopf hin
+    const quad = (x1, x2, level) => {
+      const d = (up ? 1 : -1) * BEAM.gap * level;
+      const p = (x, dy) => [+x.toFixed(2), +(yAt(x) + d + dy).toFixed(2)];
+      return [p(x1, 0), p(x2, 0), p(x2, t), p(x1, t)];
+    };
+    const half = 0.6; // halbe Halsbreite: Balken deckt die Hälse ganz ab
+    const passive = group.every((n) => n.passive);
+    beams.push({ id, staff: a.staff, passive, level: 0, points: quad(sx(a) - half, sx(z) + half, 0) });
+    // zweiter Balken für Sechzehntel: über zusammenhängende Sechzehntel, eine einzelne bekommt einen kurzen Stummel
+    let i = 0;
+    while (i < group.length) {
+      if (group[i].value !== 's') { i++; continue; }
+      let j = i;
+      while (j + 1 < group.length && group[j + 1].value === 's') j++;
+      if (j > i) beams.push({ id, staff: a.staff, passive, level: 1, points: quad(sx(group[i]) - half, sx(group[j]) + half, 1) });
+      else {
+        const x = sx(group[i]);
+        const left = i > 0; // zeigt zur Nachbarnote innerhalb der Gruppe
+        beams.push({ id, staff: a.staff, passive, level: 1, points: left ? quad(x - BEAM.stub, x + half, 1) : quad(x - half, x + BEAM.stub, 1) });
+      }
+      i = j + 1;
+    }
+  }
+  return beams;
+}
+
+const beamSvg = (beams) =>
+  beams.length
+    ? `<g class="beams" fill="currentColor">` +
+      beams.map((b) => `<path class="beam${b.passive ? ' passive' : ''}" data-beam="${b.id}" data-level="${b.level}" d="M${b.points.map((p) => p.join(' ')).join('L')}Z"/>`).join('') +
+      '</g>'
+    : '';
 
 // --- Formen (um den Notenmittelpunkt) ---
 
@@ -368,9 +479,10 @@ function noteShape(n) {
     // Hals mind. 3,5 Linienabstände, bei Noten weit außerhalb bis zur Mittellinie
     const len = Math.max(SCORE.stemLength, n.stemUp ? n.y - middle : middle - n.y);
     stem = n.stemUp ? { x: STEM_X, y1: -1, y2: -1 - len } : { x: -STEM_X, y1: 1, y2: 1 + len };
+    if (n.beamed) stem.y2 = +(n.stemEnd - n.y).toFixed(2); // Hals bis zum Balken
     parts.push(`<line class="stem" x1="${stem.x}" y1="${stem.y1}" x2="${stem.x}" y2="${stem.y2}" stroke="currentColor" stroke-width="1.2"/>`);
-    if (n.value === 'e' || n.value === 's') parts.push(flag(n.stemUp, stem.y2));
-    if (n.value === 's') parts.push(flag(n.stemUp, stem.y2 + (n.stemUp ? 7 : -7))); // Sechzehntel: zwei Fähnchen
+    if (!n.beamed && (n.value === 'e' || n.value === 's')) parts.push(flag(n.stemUp, stem.y2));
+    if (!n.beamed && n.value === 's') parts.push(flag(n.stemUp, stem.y2 + (n.stemUp ? 7 : -7))); // Sechzehntel: zwei Fähnchen
   }
   if (n.dotted) {
     // Punkt rechts neben dem Kopf, bei Noten auf einer Linie im Zwischenraum darüber
@@ -404,7 +516,7 @@ export function renderScoreLine(layout, lineIndex, { states = {}, current = -1, 
   const notes = line.notes
     .map(
       (n) =>
-        `<g class="note${n.tiedFrom ? ' tied' : ''}${states[n.index] ? ` ${states[n.index]}` : ''}" data-note="${n.note}" data-index="${n.index ?? ''}" data-value="${n.value}${n.dotted ? '.' : ''}" ` +
+        `<g class="note${n.tiedFrom ? ' tied' : ''}${states[n.index] ? ` ${states[n.index]}` : ''}" data-note="${n.note}" data-index="${n.index ?? ''}" data-value="${n.value}${n.dotted ? '.' : ''}"${n.beamed ? ` data-beam="${n.beam}"` : ''} ` +
         `transform="translate(${n.x} ${n.y})" fill="currentColor">${noteShape(n)}</g>`,
     )
     .join('');
@@ -429,6 +541,7 @@ export function renderScoreLine(layout, lineIndex, { states = {}, current = -1, 
     tieArcs(line.notes) +
     line.rests.map((r) => `<g class="rest" data-value="${r.value}${r.dotted ? '.' : ''}" transform="translate(${r.x} 0)" fill="currentColor">${restShape(r)}</g>`).join('') +
     notes +
+    beamSvg(line.beams ?? []) +
     (layout.lyrics
       ? `<g class="lyrics" font-size="${LYRIC_SIZE}" text-anchor="middle" fill="currentColor">` +
         line.notes
@@ -461,7 +574,7 @@ function staffBlock(layout, line, clef, dy, states) {
   const noteEls = notes
     .map(
       (n) =>
-        `<g class="note${n.tiedFrom ? ' tied' : ''}${n.passive ? ' passive' : ''}${states[n.index] && !n.passive ? ` ${states[n.index]}` : ''}" data-note="${n.note}" data-index="${n.index ?? ''}" data-staff="${clef}" data-value="${n.value}${n.dotted ? '.' : ''}" ` +
+        `<g class="note${n.tiedFrom ? ' tied' : ''}${n.passive ? ' passive' : ''}${states[n.index] && !n.passive ? ` ${states[n.index]}` : ''}" data-note="${n.note}" data-index="${n.index ?? ''}" data-staff="${clef}" data-value="${n.value}${n.dotted ? '.' : ''}"${n.beamed ? ` data-beam="${n.beam}"` : ''} ` +
         `transform="translate(${n.x} ${n.y})" fill="currentColor">${noteShape(n)}</g>`,
     )
     .join('');
@@ -475,6 +588,7 @@ function staffBlock(layout, line, clef, dy, states) {
     tieArcs(notes) +
     rests.map((r) => `<g class="rest" data-value="${r.value}${r.dotted ? '.' : ''}" transform="translate(${r.x} 0)" fill="currentColor">${restShape(r)}</g>`).join('') +
     noteEls +
+    beamSvg((line.beams ?? []).filter((b) => b.staff === clef)) +
     '</g>'
   );
 }

@@ -29,14 +29,18 @@ function expectedStep(desc) {
 const NUM = '(-?[0-9.]+)';
 function parseLine(svg) {
   const staff = [...svg.matchAll(new RegExp(`<line class="staff-line" x1="${NUM}" y1="${NUM}"`, 'g'))].map((m) => +m[2]).sort((a, b) => b - a);
-  const notes = [...svg.matchAll(/<g class="note[^"]*" data-note="([^"]+)" data-index="([0-9]+)" data-value="([^"]+)" transform="translate[(]([-0-9.]+) ([-0-9.]+)[)]" fill="currentColor">((?:<g class="accidental".*?<\/g>)?.*?)<\/g>/g)].map((m) => ({
-    note: m[1], index: +m[2], value: m[3], x: +m[4], y: +m[5], body: m[6],
+  const notes = [...svg.matchAll(/<g class="note[^"]*" data-note="([^"]+)" data-index="([0-9]+)" data-value="([^"]+)"(?: data-beam="([^"]+)")? transform="translate[(]([-0-9.]+) ([-0-9.]+)[)]" fill="currentColor">((?:<g class="accidental".*?<\/g>)?.*?)<\/g>/g)].map((m) => ({
+    note: m[1], index: +m[2], value: m[3], beam: m[4], x: +m[5], y: +m[6], body: m[7],
+  }));
+  // Balken: Viereck (4 Punkte), Ebene 0 = Hauptbalken, 1 = zweiter Balken (Sechzehntel)
+  const beams = [...svg.matchAll(/<path class="beam[^"]*" data-beam="([^"]+)" data-level="([01])" d="M([^"]+)Z"\/>/g)].map((m) => ({
+    id: m[1], level: +m[2], points: m[3].split('L').map((p) => p.split(' ').map(Number)),
   }));
   const ledgers = [...svg.matchAll(new RegExp(`<line class="ledger-line" data-index="([0-9]+)" x1="${NUM}" y1="${NUM}" x2="${NUM}"`, 'g'))].map((m) => ({ index: +m[1], x1: +m[2], y: +m[3], x2: +m[4] }));
   const bars = [...svg.matchAll(/<line class="bar-line( final)?"/g)].length;
   const finals = [...svg.matchAll(/<line class="bar-line final"/g)].length;
   const width = +/viewBox="0 0 ([0-9.]+) /.exec(svg)[1];
-  return { staff, notes, ledgers, bars, finals, width };
+  return { staff, notes, ledgers, bars, finals, width, beams };
 }
 
 test('Liederbuch: jedes Lied gültig – Taktlängen, nur Stammtöne, alle Noten auf der Klaviatur (c¹–c³)', () => {
@@ -106,20 +110,54 @@ for (const song of SONGS.map(melodyOnly)) {
         if (n.value.startsWith('w')) assert.equal(stem, null, `${where}: Ganze ohne Hals`);
         else {
           const up = +stem[3] < +stem[2];
-          assert.equal(up, exp.step < 4, `${where}: Hals ${up ? 'oben' : 'unten'}`);
+          if (!n.beam) assert.equal(up, exp.step < 4, `${where}: Hals ${up ? 'oben' : 'unten'}`); // Balkennoten: Richtung der Gruppe (unten geprüft)
           assert.equal(+stem[1] > 0, up, `${where}: Hals rechts bei oben, links bei unten`);
           const endY = n.y + +stem[3];
           assert.ok(up ? endY <= middle + 1e-6 : endY >= middle - 1e-6, `${where}: Hals reicht bis zur Mittellinie`);
           assert.ok(Math.abs(+stem[3] - +stem[2]) >= 3.5 * d - 1e-6, `${where}: Hals mind. 3,5 Abstände lang`);
         }
         // Fähnchen: eins bei Achteln, zwei bei Sechzehnteln, sonst keins
-        assert.equal((n.body.match(/class="flag"/g) ?? []).length, n.value.startsWith('e') ? 1 : n.value.startsWith('s') ? 2 : 0, `${where}: Fähnchen`);
+        // Fähnchen: eins bei Achteln, zwei bei Sechzehnteln, keins am Balken oder bei längeren Noten
+        const flags = n.beam ? 0 : n.value.startsWith('e') ? 1 : n.value.startsWith('s') ? 2 : 0;
+        assert.equal((n.body.match(/class="flag"/g) ?? []).length, flags, `${where}: Fähnchen`);
+        if (n.beam) assert.ok(/^[es]/.test(n.value), `${where}: nur Achtel und Sechzehntel am Balken`);
         const dot = /<circle class="dot" cx="[-0-9.]+" cy="([-0-9.]+)"/.exec(n.body);
         assert.equal(!!dot, n.value.endsWith('.'), `${where}: Punkt`);
         if (dot) assert.ok(Math.abs(((L1 - (n.y + +dot[1])) / (d / 2)) % 2) === 1, `${where}: Punkt im Zwischenraum`);
         if (k > 0) assert.ok(n.x - s.notes[k - 1].x >= 15, `${where}: genug Abstand zur vorigen Note`);
         assert.ok(n.x > 40 && n.x < s.width - 6, `${where}: innerhalb der Zeile`);
       });
+      // Balken: Gruppe hat eine Halsrichtung (nach der Note, die am weitesten von der Mittellinie weg ist),
+      // jeder Hals endet genau an der Balkenkante, Schräge höchstens ein halber Linienabstand
+      const groups = new Map();
+      for (const n of s.notes.filter((x) => x.beam)) (groups.get(n.beam) ?? groups.set(n.beam, []).get(n.beam)).push(n);
+      for (const [id, g] of groups) {
+        const where = `${song.title} Balken ${id}`;
+        assert.ok(g.length >= 2, `${where}: mindestens zwei Noten`);
+        const steps = g.map((n) => expectedStep(POSITION[n.note.replace(/[#b]/, '')]).step);
+        const far = Math.max(...steps.map((st) => Math.abs(st - 4)));
+        const expectUp = !steps.some((st) => st >= 4 && st - 4 === far);
+        const main = s.beams.find((b) => b.id === id && b.level === 0);
+        assert.ok(main, `${where}: Hauptbalken gezeichnet`);
+        const [p1, p2] = main.points; // Außenkante von links nach rechts
+        const edge = (x) => p1[1] + ((p2[1] - p1[1]) * (x - p1[0])) / (p2[0] - p1[0]);
+        const stemX = (n) => n.x + (expectUp ? 5.6 : -5.6);
+        const rise = edge(stemX(g.at(-1))) - edge(stemX(g[0])); // zwischen erstem und letztem Hals
+        assert.ok(Math.abs(rise) <= 5 + 0.01, `${where}: Schräge ${rise}`);
+        for (const n of g) {
+          const st = /<line class="stem" x1="([-0-9.]+)" y1="([-0-9.]+)" x2="[-0-9.]+" y2="([-0-9.]+)"/.exec(n.body);
+          const up = +st[3] < +st[2];
+          assert.equal(up, expectUp, `${where}: Hals von ${n.note} ${up ? 'oben' : 'unten'}`);
+          const sx = n.x + +st[1];
+          assert.ok(sx >= p1[0] && sx <= p2[0], `${where}: Balken reicht über den Hals von ${n.note}`);
+          assert.ok(Math.abs(n.y + +st[3] - edge(sx)) < 0.05, `${where}: Hals von ${n.note} endet am Balken`);
+        }
+        // Sechzehntel: zweiter Balken bei jeder Sechzehntel
+        for (const n of g.filter((x) => x.value.startsWith('s'))) {
+          const sx = n.x + (expectUp ? 5.6 : -5.6);
+          assert.ok(s.beams.some((b) => b.id === id && b.level === 1 && b.points[0][0] <= sx + 0.7 && b.points[1][0] >= sx - 0.7), `${where}: zweiter Balken bei ${n.note}`);
+        }
+      }
       // Hilfslinien benachbarter Noten berühren sich nicht
       for (const a of s.ledgers) for (const b of s.ledgers) if (b.index === a.index + 1) assert.ok(a.x2 < b.x1, `${song.title}: Hilfslinien überlappen`);
       seen += s.notes.length;
@@ -230,8 +268,11 @@ test('Pausen: Ganze hängt an der 4. Linie, Halbe liegt auf der Mittellinie, zä
   assert.equal(parseMelody(song.melody).flat().filter((n) => !n.rest).map((n) => n.index).join(','), '0,1,2,3,4,5,6,7');
   // Sechzehntel mit zwei Fähnchen, punktierte Achtel mit Punkt
   const notes = layout.lines.flatMap((_, i) => parseLine(renderScoreLine(layout, i)).notes);
-  const f5 = notes.find((n) => n.value === 's');
-  assert.equal([...f5.body.matchAll(/class="flag"/g)].length, 2, 'Sechzehntel: zwei Fähnchen');
+  // einzelne Sechzehntel (h², nach der Pause) mit zwei Fähnchen; die beiden f² stehen am Balken
+  const b5 = notes.findLast((n) => n.value === 's');
+  assert.equal(b5.note, 'B5');
+  assert.equal([...b5.body.matchAll(/class="flag"/g)].length, 2, 'Sechzehntel: zwei Fähnchen');
+  assert.ok(notes.filter((n) => n.note === 'F5').every((n) => n.beam && !/class="flag"/.test(n.body)), 'f² f² am Balken');
   assert.match(notes.find((n) => n.value === 'e.').body, /class="dot"/);
 });
 
@@ -302,4 +343,46 @@ test('Auftakt: steht nie allein in der ersten Zeile, sondern mit dem ersten voll
       assert.ok(first.includes(0) && first.includes(1), `${song.title} (${hands}): erste Zeile hat Takte ${[...new Set(first)].join(', ')}`);
     }
   }
+});
+
+import { beamGroups, beamStemUp } from '../js/score.js';
+
+test('Balken: Gruppen je Schlag – von Hand an bekannten Stellen', () => {
+  const groups = (melody, time, offset = 0) => beamGroups(parseMelody(melody)[0], time, offset).map((g) => g.map((n) => n.note).join(' '));
+  // 4/4: je Viertel ein Paar (Bruder Jakob, Takt 5)
+  assert.deepEqual(groups('C5e D5e C5e Bb4e A4q F4q', [4, 4]), ['C5 D5', 'C5 Bb4']);
+  // 3/4: Menuett Takt 1 – Viertel, dann zwei Paare
+  assert.deepEqual(groups('D5q G4e A4e B4e C5e', [3, 4]), ['G4 A4', 'B4 C5']);
+  // 6/8: je punktierte Viertel drei Achtel (Row Your Boat, Takt 5)
+  assert.deepEqual(groups('C5e C5e C5e G4e G4e G4e', [6, 8]), ['C5 C5 C5', 'G4 G4 G4']);
+  // 6/8: Viertel + Achtel – die Achtel bleibt allein mit Fähnchen
+  assert.deepEqual(groups('C4q D4e E4q.', [6, 8]), []);
+  // 3/8: der ganze Takt ist eine Gruppe; Pausen trennen (Für Elise Takt 1 und 2)
+  assert.deepEqual(groups('E5s D#5s E5s B4s D5s C5s', [3, 8]), ['E5 D#5 E5 B4 D5 C5']);
+  assert.deepEqual(groups('A4e zs C4s E4s A4s', [3, 8]), ['C4 E4 A4']);
+  // Auftakt zählt vom Taktende: punktierte Achtel + Sechzehntel auf „3“ (Happy Birthday)
+  assert.deepEqual(groups('C4e. C4s', [3, 4], 2), ['C4 C4']);
+  // Jingle Bells: punktierte Viertel + Achtel – keine Gruppe; zwei Achtel auf „4“ – eine Gruppe
+  assert.deepEqual(groups('E4q G4q C4q. D4e', [4, 4]), []);
+  assert.deepEqual(groups('F4q E4q E4q E4e E4e', [4, 4]), ['E4 E4']);
+});
+
+test('Balken: Halsrichtung nach der Note, die am weitesten von der Mittellinie entfernt ist', () => {
+  assert.equal(beamStemUp([1, 3]), true); // beide unter der Mitte
+  assert.equal(beamStemUp([5, 7]), false); // beide über der Mitte
+  assert.equal(beamStemUp([2, 7]), false); // 7 ist weiter weg (3) als 2 (2)
+  assert.equal(beamStemUp([0, 6]), true); // 0 ist weiter weg (4) als 6 (2)
+  assert.equal(beamStemUp([2, 6]), false); // gleich weit → nach unten
+  assert.equal(beamStemUp([4, 4]), false); // Mittellinie → nach unten
+});
+
+test('Balken: Happy Birthday – Auftakt mit Balken und kurzem zweiten Balken nach links an der Sechzehntel', () => {
+  const song = { ...SONGS.find((x) => x.id === 'birthday'), left: undefined };
+  const s = parseLine(renderScoreLine(layoutScore(song), 0));
+  const [a, b] = s.notes;
+  assert.equal(a.beam, b.beam);
+  const second = s.beams.filter((x) => x.id === a.beam && x.level === 1);
+  assert.equal(second.length, 1);
+  const sx = b.x + 5.6; // c¹: Hals nach oben, rechts
+  assert.ok(Math.abs(second[0].points[1][0] - (sx + 0.6)) < 0.01 && Math.abs(second[0].points[0][0] - (sx - 8)) < 0.01, 'Stummel zeigt nach links');
 });
