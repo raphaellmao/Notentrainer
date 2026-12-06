@@ -20,6 +20,10 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
   Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
   (Petzold, nur Oberstimme); mit Auftakt: Happy Birthday (F-Dur), We Wish You a Merry Christmas (G-Dur), Für Elise (Anfang, 3/8).
+- **Anhören mit mitlaufendem Cursor:** „▶ Anhören“ spielt den geübten Abschnitt (sonst das ganze Lied) im gewählten Tempo
+  (50–120 %, dieselbe Auswahl wie „Im Takt“) mit allen Händen; Cursor und Tasten der geübten Hände laufen mit
+  (`playbackPlan` aus `schedule`, gleiche Zeitbasis wie „Im Takt“). Danach steht die Anzeige wieder an der eigenen Stelle;
+  während des Vorspielens zählen Eingaben nicht, das Mikrofon pausiert.
 - **Liedfortschritt:** Nach jedem Durchgang (ganzes Lied oder Abschnitt) merkt sich die App je Takt, ob er fehlerfrei war
   (`js/songprogress.js`, `notentrainer.liedstand.v1`, getrennt nach Lied und Händewahl, Teil der Sicherung). Ein Takt „sitzt“
   nach zweimal hintereinander fehlerfrei. Auswertung: Streifen mit einem Feld je Takt (antippen = dort üben, Viererblock) und

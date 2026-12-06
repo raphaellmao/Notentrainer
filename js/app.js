@@ -38,7 +38,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.25.0';
+const APP_VERSION = '1.26.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -659,13 +659,38 @@ function stopRhythm() {
 // Deshalb pausiert das Mikrofon beim Vorspielen und geht danach von selbst wieder an.
 function stopPlayback({ resumeMic = true } = {}) {
   if (!playback) return;
-  const { bus, timer, micWasOn } = playback;
+  const { bus, timer, micWasOn, timers = [], wasLocked } = playback;
   playback = null;
   clearTimeout(timer);
+  timers.forEach(clearTimeout);
   bus.disconnect(); // vorausgeplante Töne verstummen
   playbackUntil = 0;
   ui.songListen.innerHTML = '▶ Anhören';
+  // Anzeige zurück auf die Stelle, an der man war (der Durchgang selbst läuft unverändert weiter)
+  delete document.body.dataset.playing;
+  if (document.body.dataset.view === 'play' && trainer.current) {
+    marks = {};
+    drawSequence(pos());
+    drawKeyboard();
+    locked = wasLocked;
+  }
   if (micWasOn && resumeMic && !mic.active) startMic();
+}
+
+// Was beim Vorspielen erklingt und angezeigt wird: der geübte Abschnitt (oder das ganze Lied) im gewählten Tempo.
+// sound: alle Hände (die Begleitung hilft beim Hören); show: die geübten Hände (Cursor und Tasten). Zeiten ab 0 ms.
+function playbackPlan(song) {
+  const factor = settings.rhythmTempo;
+  const hands = handsFor(song, settings.hands);
+  const all = schedule(song, factor, 'both');
+  const own = schedule(song, factor, hands);
+  const from = focus ? all.barStartsMs[focus.from] : 0;
+  const to = focus ? (all.barStartsMs[focus.to + 1] ?? all.totalMs) : all.totalMs;
+  const inside = (n) => n.at >= from - 1 && n.at < to - 1;
+  // erst ab der ersten Note (kein langes Warten bei einem Auftakt oder einer Pause am Anfang)
+  const start = Math.min(...[...all.notes, ...own.notes].filter(inside).map((n) => n.at), to);
+  const shift = (n) => ({ ...n, at: n.at - start });
+  return { sound: all.notes.filter(inside).map(shift), show: own.notes.filter(inside).map(shift), endMs: to - start };
 }
 
 async function playSong() {
@@ -681,20 +706,30 @@ async function playSong() {
   };
   if (!piano.ctx) return fail('Dieser Browser kann keine Töne abspielen.');
   if (piano.ctx.state !== 'running') return fail('Ton ist noch nicht freigegeben – bitte nochmal tippen.');
-  const quarter = 60 / currentSong.tempo;
+  if (rhythm) {
+    stopRhythm();
+    startSong(currentSong, focus);
+  }
+  // Vorspielen: der geübte Abschnitt im gewählten Tempo; Cursor und Tasten laufen mit
+  const plan = playbackPlan(currentSong);
   const bus = piano.ctx.createGain();
   bus.connect(piano.out);
-  let end = 0;
-  for (const text of [currentSong.melody, currentSong.left].filter(Boolean)) {
-    let t = 0.1;
-    for (const n of parseMelody(text).flat()) {
-      if (!n.rest && !n.tiedFrom) piano.voice(frequency(n.note), t, bus); // Pausen und Haltebögen klingen nicht neu
-      t += n.beats * quarter;
-    }
-    end = Math.max(end, t);
-  }
-  playbackUntil = performance.now() + end * 1000 + 800;
-  playback = { bus, micWasOn, timer: setTimeout(() => stopPlayback(), end * 1000 + 1200) };
+  const leadS = 0.15;
+  const t0 = piano.ctx.currentTime + leadS;
+  for (const e of plan.sound) for (const note of e.notes) piano.voice(frequency(note), t0 - piano.ctx.currentTime + e.at / 1000, bus);
+  const timers = plan.show.map((e) =>
+    setTimeout(() => {
+      if (!playback) return;
+      marks = Object.fromEntries(e.notes.map((n) => [keyOf(n), 'right']));
+      drawSequence(e.index);
+      drawKeyboard();
+      document.body.dataset.playing = String(e.index);
+    }, leadS * 1000 + e.at + piano.latencyMs),
+  );
+  const endMs = leadS * 1000 + plan.endMs;
+  playbackUntil = performance.now() + endMs + 800;
+  playback = { bus, micWasOn, timers, wasLocked: locked, timer: setTimeout(() => stopPlayback(), endMs + 400) };
+  locked = true; // während des Vorspielens keine Antworten
   ui.songListen.innerHTML = '■ Stopp';
   if (micWasOn) showToast('Mikrofon pausiert beim Vorspielen – danach geht es wieder an.');
 }
