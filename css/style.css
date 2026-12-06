@@ -499,6 +499,23 @@ body[data-view="sync"] .keys { display: none; }
 .songbar { position: relative; }
 .section-panel { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px; background: var(--paper); border-radius: 12px; box-shadow: 0 0 0 1px var(--paper-edge), 0 6px 24px rgb(0 0 0 / 0.18); font-size: 15px; }
 .section-panel[hidden] { display: none; }
+/* Liedfortschritt: ein Feld je Takt */
+.sum-progress { max-width: 640px; margin: 10px auto 0; text-align: left; }
+.sum-progress p { margin: 6px 0; }
+.bar-strip { display: flex; gap: 2px; margin: 4px 0; }
+.bar-strip .bar-cell { flex: 1 1 0; min-width: 2px; height: 6px; border-radius: 2px; }
+.bar-strip.big { display: grid; grid-template-columns: repeat(auto-fill, minmax(24px, 1fr)); gap: 3px; }
+.bar-strip.big .bar-cell { height: 26px; border: 0; padding: 0; font: 600 11px/26px system-ui, sans-serif; color: rgb(0 0 0 / 0.55); cursor: pointer; }
+.bar-cell { display: inline-block; background: var(--paper-edge); }
+.bar-cell.sitzt { background: var(--right); }
+.bar-cell.fast { background: color-mix(in srgb, var(--right) 45%, white); }
+.bar-cell.uebt { background: #e8a13a; }
+.bar-cell.neu { background: var(--paper-edge); }
+.bar-legend { font-size: 13px; color: var(--muted); }
+.bar-legend .bar-cell { width: 12px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-left: 6px; }
+.next-section { margin-top: 6px; }
+.song-card .song-progress { color: var(--muted); font-size: 13px; }
+.song-card .bar-strip { width: 100%; }
 .section-panel select { font: inherit; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--paper-edge); background: var(--bg, #fff); color: inherit; }
 .section-panel .primary { width: auto; flex: 0 0 auto; margin: 0; padding: 6px 14px; font-size: 15px; }
 .section-panel label { white-space: nowrap; }

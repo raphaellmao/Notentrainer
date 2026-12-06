@@ -15,6 +15,7 @@ import { createBackup, backupFileName, parseBackup, restoreBackup, undoRestore, 
 import { loadHistory, saveHistory, recordNote, recordRound, lastDays, weekSummary, renderHistoryChart } from './history.js';
 import { encodeWav, analyseRecording } from './recording.js';
 import { Piano } from './audio.js';
+import { loadProgress, saveProgress, recordRun, barStatuses, progressSummary, nextSection, sectionOf, progressId, resetProgress } from './songprogress.js';
 
 const SETTINGS_KEY = 'notentrainer.einstellungen.v1';
 const DELAY_RIGHT = 600; // ms bis zur nächsten Note nach richtiger Antwort
@@ -37,7 +38,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.25.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -106,6 +107,7 @@ const ui = {
   sumRhythmBox: $('#sum-rhythm-box'),
   sumRhythmHint: $('#sum-rhythm-hint'),
   sumTempo: $('#sum-tempo'),
+  sumProgress: $('#sum-progress'),
   sectionBtn: $('#section-btn'),
   sectionPanel: $('#section-panel'),
   secFrom: $('#sec-from'),
@@ -353,6 +355,14 @@ let focus = null;
 let songOffset = 0; // Nummer des ersten Ereignisses der Runde (beim Zeile-Üben > 0)
 const pos = () => songOffset + trainer.position; // Ereignis im Lied (für Markierung und Cursor)
 
+// Stand im Lied für die Karte in der Liederliste (nur wenn schon gespielt)
+function cardProgress(song) {
+  const bars = barCountOf(song);
+  const { solid, played } = progressSummary(songProgress[progressId(song.id, handsFor(song, settings.hands))], bars);
+  if (!played) return '';
+  return `<span class="song-progress">${solid} von ${bars} Takten sitzen</span>${progressStrip(song, settings.hands, false)}`;
+}
+
 function showSongs() {
   stopRhythm();
   stopPlayback();
@@ -365,6 +375,7 @@ function showSongs() {
       `<div class="song-row"><button type="button" class="song-card" data-song="${song.id}"><b>${escapeHtml(song.title)}</b>` +
       `<span>${escapeHtml(song.origin)}</span><span>${notes.length} Noten · ${helmholtzName(range[0].note)} bis ${helmholtzName(range[range.length - 1].note)} · ${song.time.join('/')}-Takt${pickupBeats(song) ? ' mit Auftakt' : ''}</span>` +
       (song.left ? '<span class="song-hands">🎹 mit linker Hand (Klaviersystem)</span>' : '') +
+      cardProgress(song) +
       `</button>${del}</div>`
     );
   };
@@ -1314,10 +1325,83 @@ function showMiss({ tries, item }, tapped) {
   }, MISS_LOCK);
 }
 
+// Liedfortschritt: Ergebnis des Durchgangs je Takt merken (fehlerfrei oder nicht). Takte ohne eigene Note
+// (Pausentakte, ausgelassene Stellen) im gespielten Bereich zählen als fehlerfrei, damit sie nicht ewig „neu“ sind.
+let songProgress = loadProgress(storage);
+const barCountOf = (song) => parseMelody(song.melody).length;
+function recordSongProgress() {
+  if (settings.level !== 'lieder' || !currentSong || !songLayout) return;
+  const bars = barCountOf(currentSong);
+  const from = focus ? focus.from : 0;
+  const to = focus ? focus.to : bars - 1;
+  const results = new Map();
+  for (let bar = from; bar <= to; bar++) results.set(bar, true);
+  for (const n of songLayout.lines.flatMap((l) => l.notes)) {
+    if (n.index === undefined || n.passive || n.measure < from || n.measure > to) continue;
+    if (seqStates[n.index] !== 'right') results.set(n.measure, false); // falsch, verpasst oder nicht gespielt
+  }
+  recordRun(songProgress, progressId(currentSong.id, handsFor(currentSong, settings.hands)), results);
+  saveProgress(storage, songProgress);
+}
+
+// Streifen: ein Feld je Takt, gefärbt nach Stand. interactive: Felder sind Knöpfe (Takt antippen = dort üben)
+const STATUS_TEXT_BAR = { sitzt: 'sitzt', fast: 'einmal fehlerfrei', uebt: 'hat zuletzt gehakt', neu: 'noch nicht gespielt' };
+function progressStrip(song, hands, interactive) {
+  const bars = barCountOf(song);
+  const statuses = barStatuses(songProgress[progressId(song.id, handsFor(song, hands))], bars);
+  const label = (i) => (pickupBeats(song) ? (i === 0 ? 'Auftakt' : String(i)) : String(i + 1));
+  const cells = statuses
+    .map((st, i) =>
+      interactive
+        ? `<button type="button" class="bar-cell ${st}" data-bar="${i}" title="Takt ${label(i)}: ${STATUS_TEXT_BAR[st]}" aria-label="Takt ${label(i)}: ${STATUS_TEXT_BAR[st]}">${(i + 1) % 4 === 1 ? label(i) : ''}</button>`
+        : `<i class="bar-cell ${st}"></i>`,
+    )
+    .join('');
+  return `<div class="bar-strip${interactive ? ' big' : ''}" data-song="${song.id}">${cells}</div>`;
+}
+
+function renderSongProgress() {
+  const box = ui.sumProgress;
+  if (settings.level !== 'lieder' || !currentSong) {
+    box.hidden = true;
+    return;
+  }
+  const bars = barCountOf(currentSong);
+  const entry = songProgress[progressId(currentSong.id, handsFor(currentSong, settings.hands))];
+  const { solid, total } = progressSummary(entry, bars);
+  const next = nextSection(entry, bars);
+  const name = (f) => (f.from === f.to ? `Takt ${f.from + 1}` : `Takt ${f.from + 1}–${f.to + 1}`);
+  box.innerHTML =
+    `<p><b>Fortschritt im Lied:</b> ${solid} von ${total} Takten sitzen</p>` +
+    progressStrip(currentSong, settings.hands, true) +
+    '<p class="bar-legend"><i class="bar-cell sitzt"></i> sitzt <i class="bar-cell fast"></i> einmal fehlerfrei <i class="bar-cell uebt"></i> gehakt <i class="bar-cell neu"></i> neu · Takt antippen = dort üben</p>' +
+    (next
+      ? `<button type="button" class="primary next-section" data-from="${next.from}" data-to="${next.to}">Als Nächstes: ${name(next)} üben</button>`
+      : '<p class="all-solid"><b>Alle Takte sitzen.</b> Jetzt das ganze Lied – oder im Takt und schneller.</p>') +
+    (progressSummary(entry, bars).played ? '<button type="button" class="link-btn reset-progress" data-action="reset-progress">Fortschritt zurücksetzen</button>' : '');
+  box.hidden = false;
+}
+
+// Neu anfangen: Fortschritt des aktuellen Lieds (für die gewählten Hände) löschen – nach Rückfrage
+function resetSongProgress() {
+  if (!currentSong) return false;
+  const id = progressId(currentSong.id, handsFor(currentSong, settings.hands));
+  if (!songProgress[id]) {
+    showToast('Für dieses Lied gibt es noch keinen Fortschritt.');
+    return false;
+  }
+  if (!window.confirm(`Fortschritt für „${currentSong.title}“ zurücksetzen? Alle Takte stehen dann wieder auf „neu“.`)) return false;
+  resetProgress(songProgress, id);
+  saveProgress(storage, songProgress);
+  showToast('Fortschritt zurückgesetzt – du fängst neu an.');
+  return true;
+}
+
 function showSummary() {
   const s = trainer.summary();
   recordRound(practice);
   saveHistory(storage, practice);
+  recordSongProgress();
   const rhythmRun = lastRhythm; // bei „Im Takt“ gibt das Tempo die Zeit vor – Antwortzeit ohne Aussage
   ui.sumRhythmBox.hidden = !lastRhythm;
   if (lastRhythm) {
@@ -1354,6 +1438,7 @@ function showSummary() {
   ui.sumWrongTitle.hidden = s.wrong.length === 0;
   ui.sumAllRight.hidden = s.wrong.length > 0;
   renderLineChoices();
+  renderSongProgress();
   setView('summary');
 }
 
@@ -1511,6 +1596,17 @@ ui.sound.addEventListener('click', () => {
 });
 
 ui.again.addEventListener('click', () => (focus && currentSong ? startSong(currentSong, focus) : startRound()));
+ui.sumProgress.addEventListener('click', (event) => {
+  if (!currentSong) return;
+  if (event.target.closest('[data-action="reset-progress"]')) {
+    if (resetSongProgress()) renderSongProgress();
+    return;
+  }
+  const cell = event.target.closest('[data-bar]');
+  if (cell) return startSong(currentSong, sectionOf(Number(cell.dataset.bar), barCountOf(currentSong)));
+  const next = event.target.closest('[data-from]');
+  if (next) startSong(currentSong, { from: Number(next.dataset.from), to: Number(next.dataset.to) });
+});
 ui.sumLines.addEventListener('click', (event) => {
   if (!currentSong) return;
   const sec = event.target.closest('[data-from]');
@@ -1555,6 +1651,10 @@ $('#sec-go').addEventListener('click', () => {
   startSong(currentSong, { from: Number(ui.secFrom.value), to: Number(ui.secTo.value) });
 });
 $('#sec-all').addEventListener('click', () => currentSong && startSong(currentSong, null));
+// neu anfangen: Fortschritt löschen und das ganze Lied von vorn
+$('#sec-reset').addEventListener('click', () => {
+  if (resetSongProgress()) startSong(currentSong, null);
+});
 ui.micBtn.addEventListener('click', () => (mic.active ? stopMic() : startMic()));
 ui.overviewBtn.addEventListener('click', () => (document.body.dataset.view === 'overview' ? closeOverview() : showOverview()));
 ui.overviewBack.addEventListener('click', closeOverview);

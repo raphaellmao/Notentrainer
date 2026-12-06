@@ -20,6 +20,12 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   Entchen, Hot Cross Buns, Mary Had a Little Lamb, Morgen kommt der Weihnachtsmann, Hänschen klein, Au clair de la lune (G-Dur),
   Bruder Jakob (F-Dur), Row, Row, Row Your Boat (6/8), Yankee Doodle (G-Dur), Jingle Bells, Ode an die Freude, Menuett in G-Dur
   (Petzold, nur Oberstimme); mit Auftakt: Happy Birthday (F-Dur), We Wish You a Merry Christmas (G-Dur), Für Elise (Anfang, 3/8).
+- **Liedfortschritt:** Nach jedem Durchgang (ganzes Lied oder Abschnitt) merkt sich die App je Takt, ob er fehlerfrei war
+  (`js/songprogress.js`, `notentrainer.liedstand.v1`, getrennt nach Lied und Händewahl, Teil der Sicherung). Ein Takt „sitzt“
+  nach zweimal hintereinander fehlerfrei. Auswertung: Streifen mit einem Feld je Takt (antippen = dort üben, Viererblock) und
+  „Als Nächstes: Takt x–y üben“ (erster Viererblock, der noch nicht sitzt); Liederliste: Stand und schmaler Streifen.
+  Takte ohne eigene Note im gespielten Bereich zählen als fehlerfrei. Neu anfangen: „Fortschritt zurücksetzen“ in der
+  Auswertung und im Feld „Takte“ (dort zusätzlich das Lied von vorn) – mit Rückfrage, nur für dieses Lied und diese Händewahl.
 - **Warte-Modus am Klavier:** Ist das Mikrofon an, bleibt die App bei einer falschen Note stehen („Nochmal – gespielt: …“,
   Taste kurz rot), bis die richtige kommt; ab dem zweiten Fehlversuch zeigt die Klaviatur die richtige Taste grün. Die Note
   zählt einmal als Fehler (Statistik und Verlauf beim ersten Fehlversuch, `trainer.miss`; die spätere richtige Antwort
