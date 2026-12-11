@@ -44,6 +44,13 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   „Weiter: nächster gleich langer Abschnitt“, „Ganzes Lied“. Intern ist ein Abschnitt `focus = { from, to }` (Takte ab 0);
   „Zeile üben“ ist der Sonderfall mit `line`. Ein Auftakt heißt in der Auswahl „Auftakt“, der erste volle Takt 1.
   Die Auswahl liegt über den Noten (im Querformat als Feld in der Mitte), damit das Notenbild nicht schrumpft.
+- **MusicXML-Import:** „Datei wählen“ nimmt auch `.musicxml`, `.xml` und gepacktes `.mxl` (ZIP, entpackt mit
+  `DecompressionStream`, `js/unzip.js`); eingefügter MusicXML-Text wird erkannt. `js/musicxml.js` hat einen eigenen kleinen
+  XML-Leser (läuft auch in Node) und übernimmt den ersten Part: bei zwei Systemen oben = rechte Hand, unten = linke Hand,
+  je System die erste Stimme, Akkorde rechts oberste / links unterste Note; Auftakt, Haltebögen (auch über Taktstriche),
+  Pausen, Wiederholungen (ausgeschrieben), Tonart, Taktart, Tempo, Liedtext (1. Strophe, nur wenn er genau passt).
+  Vorschlagsnoten fallen weg, Triolen werden gerundet (mit Hinweis). Tonumfang der rechten Hand wie beim ABC-Import
+  (g–c⁴). Die Dateiauswahl hat absichtlich keinen Typfilter (iOS kennt .mxl nicht und würde die Datei ausgrauen).
 - **Import-Link:** Ein Lied kann als Link verschickt werden: `…/Notentrainer/#lied=<Länge>.<Daten>` (ABC-Text als
   UTF-8/Base64url, `js/share.js`). Der Teil hinter `#` geht nie an die Webseite. Beim Öffnen fragt die App nach
   („Ins Liederbuch übernehmen“) und nimmt den Link aus der Adresse; dasselbe Lied wird nicht doppelt angelegt. Den Link kann

@@ -6,7 +6,7 @@
 // VERSION trotzdem bei jeder Veröffentlichung erhöhen: Dann installiert sich ein
 // neuer Service Worker, lädt alle Dateien frisch vor und löscht die alten Caches.
 
-const VERSION = '1.27.2';
+const VERSION = '1.28.0';
 const CACHE = `notentrainer-${VERSION}`;
 const FILES = [
   './',
@@ -25,6 +25,8 @@ const FILES = [
   './js/songs.js',
   './js/abc.js',
   './js/share.js',
+  './js/musicxml.js',
+  './js/unzip.js',
   './js/songprogress.js',
   './js/backup.js',
   './js/rhythm.js',

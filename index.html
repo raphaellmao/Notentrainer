@@ -127,12 +127,12 @@
       <div class="song-list" id="song-list"></div>
       <p class="songs-help sync-link">„Im Takt spielen“ wertet zu früh oder zu spät, obwohl du im Takt warst? <button type="button" class="link-btn" data-action="sync">Takt-Abgleich</button></p>
       <details class="import" id="import-panel">
-        <summary>Lied importieren (ABC-Noten)</summary>
-        <p class="songs-help">Freie Noten im ABC-Format gibt es zum Beispiel auf abcnotation.com oder thesession.org (Volksmusik). Dort beim Lied den ABC-Text kopieren und hier einfügen – oder eine .abc-Datei wählen. Bitte nur freie Lieder verwenden (Volkslieder, alte Melodien).</p>
+        <summary>Lied importieren (MusicXML oder ABC)</summary>
+        <p class="songs-help">Noten aus Notenprogrammen (MuseScore, Finale, Sibelius, Noten-Apps): als <b>MusicXML</b> exportieren (.musicxml, .xml oder .mxl) und hier mit „Datei wählen“ laden – beim Klavier kommen beide Hände mit. Oder ABC-Text einfügen (z. B. von abcnotation.com) bzw. eine .abc-Datei wählen. Importierte Lieder bleiben nur auf diesem Gerät.</p>
         <textarea id="import-text" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="ABC-Noten oder einen Import-Link einfügen, z. B.&#10;X:1&#10;T:Alle meine Entchen&#10;M:4/4&#10;L:1/4&#10;K:C&#10;CDEF|G2G2|AAAA|G4|]"></textarea>
         <div class="import-actions">
           <button type="button" class="primary" id="import-run">Importieren</button>
-          <label class="secondary file-btn">Datei wählen<input type="file" id="import-file" accept=".abc,.txt,text/plain" hidden></label>
+          <label class="secondary file-btn">Datei wählen<input type="file" id="import-file" hidden></label>
         </div>
         <div id="import-result" aria-live="polite"></div>
         <p class="note-small" id="app-version"></p>

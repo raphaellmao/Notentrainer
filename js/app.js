@@ -6,6 +6,8 @@ import { SONGS } from './songs.js';
 import { layoutScore, renderScoreLine, parseMelody, songNotes, songEvents, songKeyboard, handsFor, measureBeats, pickupBeats, lineKeyboard, whiteKeyCount, MAX_WHITE_KEYS } from './score.js';
 import { importAbc } from './abc.js';
 import { abcFromLink, abcTitle } from './share.js';
+import { importMusicXml, looksLikeMusicXml } from './musicxml.js';
+import { isZip, musicXmlFromMxl } from './unzip.js';
 import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift, TEMPI, tempoAdvice, tempoLabel } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
 import { renderStaff, renderSequence } from './staff.js';
@@ -39,7 +41,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.27.2';
+const APP_VERSION = '1.28.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -471,7 +473,8 @@ function runImport(text) {
     out.innerHTML = `<p class="import-error">✗ ${escapeHtml(err.message)}</p>`;
     return;
   }
-  const { tunes, errors } = importAbc(text);
+  // MusicXML (aus Notenprogrammen) oder ABC
+  const { tunes, errors } = looksLikeMusicXml(text) ? importMusicXml(text) : importAbc(text);
   // dasselbe Lied (gleicher Titel, gleiche Noten) nicht doppelt anlegen
   const same = (a, b) => a.title === b.title && a.melody === b.melody;
   const fresh = tunes.filter((t) => !userSongs.some((s) => same(s, t.song)));
@@ -1675,11 +1678,22 @@ $('#song-list-btn').addEventListener('click', showSongs);
 $('#import-run').addEventListener('click', () => runImport($('#import-text').value));
 $('#import-file').addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
-  if (!file) return;
-  const text = await file.text();
-  $('#import-text').value = text;
-  runImport(text);
   event.target.value = '';
+  if (!file) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text;
+  try {
+    if (isZip(bytes)) text = await musicXmlFromMxl(bytes); // .mxl (gepacktes MusicXML)
+    else if (bytes[0] === 0xff && bytes[1] === 0xfe) text = new TextDecoder('utf-16le').decode(bytes); // manche Programme speichern UTF-16
+    else if (bytes[0] === 0xfe && bytes[1] === 0xff) text = new TextDecoder('utf-16be').decode(bytes);
+    else text = new TextDecoder('utf-8').decode(bytes);
+  } catch (err) {
+    $('#import-result').innerHTML = `<p class="import-error">✗ ${escapeHtml(file.name)}: ${escapeHtml(err.message)}</p>`;
+    return;
+  }
+  // MusicXML ist sehr lang – nicht ins Textfeld schreiben, nur importieren
+  $('#import-text').value = looksLikeMusicXml(text) ? '' : text;
+  runImport(text);
 });
 $('#import-result').addEventListener('click', (event) => {
   const play = event.target.closest('[data-song]');

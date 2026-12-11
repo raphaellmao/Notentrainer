@@ -62,7 +62,7 @@ function parseTempo(text) {
 const VALUES = [
   [4, 'w'], [3, 'h.'], [2, 'h'], [1.5, 'q.'], [1, 'q'], [0.75, 'e.'], [0.5, 'e'], [0.25, 's'],
 ];
-function splitDuration(beats) {
+export function splitDuration(beats) {
   const parts = [];
   let rest = beats;
   while (rest > 0.001) {
