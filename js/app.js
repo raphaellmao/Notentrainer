@@ -38,7 +38,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.27.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -108,6 +108,7 @@ const ui = {
   sumRhythmHint: $('#sum-rhythm-hint'),
   sumTempo: $('#sum-tempo'),
   sumProgress: $('#sum-progress'),
+  beatDots: $('#beat-dots'),
   sectionBtn: $('#section-btn'),
   sectionPanel: $('#section-panel'),
   secFrom: $('#sec-from'),
@@ -562,6 +563,7 @@ async function startRhythm() {
     if (!rhythm) return;
     rhythm.raf = requestAnimationFrame(tick);
     const now = performance.now() - rhythm.startPerf;
+    rhythmVisual(now);
     const note = rhythm.sched.notes[trainer.position];
     if (note && now > missedAfter(note, rhythm.sched.quarterMs)) {
       // verpasst: Lied läuft weiter wie echte Musik
@@ -643,8 +645,93 @@ function finishRhythm() {
   timer = setTimeout(showSummary, 900);
 }
 
+// Sichtbarer Takt (am Klavier mit Mikrofon spielt das iPhone das Metronom nur leise über den Hörer):
+// Schlag-Punkte über der Ecke des Notenblatts – ein Punkt je Schlag, die Eins hervorgehoben, auch beim Einzählen –
+// und eine Linie in den Noten, die zeigt, wo die Musik gerade ist. now: ms seit der ersten Eins (negativ beim Einzählen)
+function beatAt(sched, now) {
+  const countIn = sched.perBar * sched.beatMs;
+  if (now < -countIn - 1 || now > sched.totalMs) return null;
+  let barStart = -countIn;
+  let barLen = countIn;
+  if (now >= 0) {
+    const starts = sched.barStartsMs?.length ? sched.barStartsMs : [0];
+    let i = starts.length - 1;
+    while (i > 0 && starts[i] > now) i--;
+    barStart = starts[i];
+    barLen = (starts[i + 1] ?? sched.totalMs) - barStart;
+  }
+  const beats = Math.max(1, Math.round(barLen / sched.beatMs));
+  return { beats, beat: Math.min(beats - 1, Math.max(0, Math.floor((now - barStart) / sched.beatMs))), bar: barStart };
+}
+
+function rhythmVisual(now) {
+  const dots = ui.beatDots;
+  const b = beatAt(rhythm.sched, now);
+  if (!b) {
+    dots.hidden = true;
+  } else {
+    const key = `${b.bar}:${b.beat}:${b.beats}`;
+    if (key !== rhythm.beatKey) {
+      rhythm.beatKey = key;
+      dots.innerHTML = Array.from({ length: b.beats }, (_, i) => `<i class="${i === b.beat ? 'on' : ''}${i === 0 ? ' one' : ''}"></i>`).join('');
+      dots.dataset.beat = String(b.beat + 1);
+    }
+    const r = ui.staff.querySelector('svg')?.getBoundingClientRect();
+    if (r) {
+      dots.style.top = `${Math.max(2, r.top - 8)}px`;
+      dots.style.left = `${r.right - 8}px`;
+    }
+    dots.hidden = !r;
+  }
+  drawPlayhead(now);
+}
+
+// Linie in der angezeigten Zeile: zwischen den Noten nach der Zeit verschoben, am Zeilenende bis zum letzten Taktstrich
+function drawPlayhead(now) {
+  const svg = ui.staff.querySelector('svg');
+  if (!svg || !songLayout) return;
+  const line = songLayout.lines[shownLine];
+  const atOf = new Map(rhythm.sched.notes.map((n) => [n.index, n.at]));
+  const seen = new Set();
+  const points = line.notes
+    .filter((n) => !n.passive && atOf.has(n.index) && !seen.has(n.index) && seen.add(n.index))
+    .map((n) => ({ x: n.x, at: atOf.get(n.index) }))
+    .sort((a, b) => a.at - b.at);
+  let head = svg.querySelector('.playhead');
+  if (!points.length || now < points[0].at - rhythm.sched.beatMs * 2) {
+    head?.remove();
+    return;
+  }
+  let x;
+  const last = points[points.length - 1];
+  if (now <= points[0].at) x = points[0].x;
+  else if (now >= last.at) {
+    const nextAt = rhythm.sched.notes.find((n) => n.at > last.at)?.at ?? rhythm.sched.totalMs;
+    const endX = line.bars[line.bars.length - 1] ?? last.x;
+    x = last.x + Math.min(1, (now - last.at) / Math.max(1, nextAt - last.at)) * (endX - last.x);
+  } else {
+    const k = points.findIndex((p) => p.at > now);
+    const a = points[k - 1];
+    const c = points[k];
+    x = a.x + ((now - a.at) / (c.at - a.at)) * (c.x - a.x);
+  }
+  if (!head) {
+    head = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    head.setAttribute('class', 'playhead');
+    const vb = svg.viewBox.baseVal;
+    head.setAttribute('y1', String(vb.y + 2));
+    head.setAttribute('y2', String(vb.y + vb.height - 2));
+    // im Klaviersystem liegen die Noten in einer verschobenen Gruppe (Platz für die Klammer)
+    (svg.classList.contains('grand') ? svg.querySelector(':scope > g[transform^="translate("]') : svg).appendChild(head);
+  }
+  head.setAttribute('x1', x.toFixed(1));
+  head.setAttribute('x2', x.toFixed(1));
+}
+
 function stopRhythm() {
   if (!rhythm) return;
+  ui.beatDots.hidden = true;
+  ui.staff.querySelector('.playhead')?.remove();
   cancelAnimationFrame(rhythm.raf);
   rhythm.timers.forEach(clearTimeout);
   rhythm.bus?.disconnect(); // vorausgeplante Metronom-Klicks verstummen
