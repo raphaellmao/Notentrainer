@@ -38,7 +38,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.27.1';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -852,6 +852,7 @@ function drawSequence(current) {
     shownLine = li;
     ui.songLine.textContent = `Zeile ${li + 1}/${songLayout.lines.length}`;
     ui.staff.innerHTML = renderScoreLine(songLayout, li, { states: seqStates, current, label: `${currentSong.title}, Zeile ${li + 1}` });
+    if (rhythm) drawPlayhead(performance.now() - rhythm.startPerf); // Linie sofort wieder da (kein Flackern)
     return;
   }
   ui.staff.innerHTML = renderSequence(seq[0].clef, seq.map((it) => it.note), {
