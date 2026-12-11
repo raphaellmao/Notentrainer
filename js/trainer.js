@@ -42,6 +42,36 @@ export function keyNotes(clef, key) {
 }
 
 // Auswahl in der Stufe „Tonarten“: meist eine Note, die die Tonart verändert, sonst eine unveränderte
+// Stufe „Zweiklänge“: zwei Stammtöne von Stufe 1 gleichzeitig, Sekunde bis Oktave. Eine Aufgabe ist ein
+// Zusammenklang wie bei Liedern mit zwei Händen (notes: beide Tasten nötig); note = obere Note.
+export const INTERVAL_NAMES = ['Prime', 'Sekunde', 'Terz', 'Quarte', 'Quinte', 'Sexte', 'Septime', 'Oktave'];
+export const intervalName = (low, high) => INTERVAL_NAMES[Math.abs(diatonicIndex(high) - diatonicIndex(low))] ?? '';
+
+export function pairNotes(clef) {
+  const notes = levelNotes(clef, 1);
+  const out = [];
+  for (let i = 0; i < notes.length; i++) {
+    for (let j = i + 1; j < notes.length && j - i <= 7; j++) {
+      out.push({ clef, note: notes[j], notes: [{ clef, note: notes[i] }, { clef, note: notes[j] }], pair: `${notes[i]}+${notes[j]}` });
+    }
+  }
+  return out;
+}
+
+// Auswahl der Zweiklänge: Gewicht aus beiden Noten (schwache Noten kommen öfter), nie derselbe Zweiklang zweimal
+export function pickPair(pool, stats, previous, rng = Math.random) {
+  const candidates = pool.filter((it) => !previous || it.pair !== previous.pair);
+  const seen = Object.values(stats).filter((s) => s && s.attempts);
+  const avgMs = seen.length ? seen.reduce((sum, s) => sum + s.emaMs, 0) / seen.length : 0;
+  const weights = candidates.map((it) => it.notes.reduce((w, n) => w + noteWeight(stats[itemKey(n)], avgMs), 0) / it.notes.length);
+  let r = rng() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < candidates.length; i++) {
+    r -= weights[i];
+    if (r < 0) return candidates[i];
+  }
+  return candidates[candidates.length - 1];
+}
+
 export function pickKeyItem(pool, stats, previous, rng = Math.random) {
   const altered = pool.filter((it) => it.altered);
   const plain = pool.filter((it) => !it.altered);
@@ -64,6 +94,7 @@ export function buildPool(mode, level, unlocked = {}) {
     return levelNotes(clef, level === 'folgen' ? 2 : level);
   };
   if (level === 'tonarten') return clefs.flatMap((clef) => KEY_LEVEL_KEYS.flatMap((key) => keyNotes(clef, key)));
+  if (level === 'zweiklaenge') return clefs.flatMap((clef) => pairNotes(clef));
   return clefs.flatMap((clef) => notes(clef).map((note) => ({ clef, note })));
 }
 
@@ -276,7 +307,8 @@ export class Trainer {
   }
 
   next() {
-    const pick = this.level === 'tonarten' ? pickKeyItem : pickNext;
+    const pick = this.level === 'tonarten' ? pickKeyItem : this.level === 'zweiklaenge' ? pickPair : pickNext;
+    this.pending = null; // Zusammenklang: noch fehlende Tasten gelten nur für die aktuelle Aufgabe
     this.current = pick(this.pool, this.stats, this.previous, this.rng);
     this.previous = this.current;
     this.tries = 0;

@@ -10,9 +10,9 @@ import { importMusicXml, looksLikeMusicXml } from './musicxml.js';
 import { isZip, musicXmlFromMxl } from './unzip.js';
 import { schedule, judge, missedAfter, summarizeRhythm, TIMING_TEXT, SYNC, estimateOffset, cleanOffsets, systematicShift, TEMPI, tempoAdvice, tempoLabel } from './rhythm.js';
 import { TuningSession, MIN_SAMPLES, nearestNote } from './tuning.js';
-import { renderStaff, renderSequence } from './staff.js';
+import { renderStaff, renderSequence, renderChord } from './staff.js';
 import { keyboardLayout, keyAtClientPoint, renderKeyboard } from './keyboard.js';
-import { Trainer, noteOverview, accidentalOverview } from './trainer.js';
+import { Trainer, noteOverview, accidentalOverview, intervalName } from './trainer.js';
 import { createBackup, backupFileName, parseBackup, restoreBackup, undoRestore, hasSafetyCopy } from './backup.js';
 import { loadHistory, saveHistory, recordNote, recordRound, lastDays, weekSummary, renderHistoryChart } from './history.js';
 import { encodeWav, analyseRecording } from './recording.js';
@@ -41,7 +41,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.28.0';
+const APP_VERSION = '1.29.0';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -73,7 +73,7 @@ const allSongs = () => [...SONGS, ...userSongs];
 
 // Muss vor loadSettings() stehen: Stand es dahinter, scheiterte das Laden still (const noch nicht
 // angelegt) und die App startete bis Version 1.9.0 immer mit den Standard-Einstellungen.
-const LEVELS = ['aufbau', 1, 2, 'vorzeichen', 'tonarten', 'folgen', 'lieder'];
+const LEVELS = ['aufbau', 1, 2, 'vorzeichen', 'tonarten', 'folgen', 'zweiklaenge', 'lieder'];
 const settings = loadSettings();
 const practice = loadHistory(storage); // Übungsverlauf je Tag
 function logNote(correct, ms) {
@@ -127,7 +127,7 @@ const ui = {
   otherSong: $('#other-song'),
 };
 
-const parseLevel = (value) => (['aufbau', 'vorzeichen', 'tonarten', 'folgen', 'lieder'].includes(value) ? value : Number(value));
+const parseLevel = (value) => (['aufbau', 'vorzeichen', 'tonarten', 'folgen', 'zweiklaenge', 'lieder'].includes(value) ? value : Number(value));
 const STATUS_TEXT = { sitzt: 'sitzt', wackelt: 'wackelt', ueben: 'üben', neu: 'noch nicht geübt' };
 const seconds = (ms) => (ms / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -827,6 +827,11 @@ async function playSong() {
 
 function nextNote() {
   const item = trainer.next();
+  if (item.pair) {
+    // Zweiklang: beide Tasten gleichzeitig
+    ui.staff.innerHTML = renderChord(item.clef, item.notes.map((n) => n.note), { label: `Zweiklang im ${CLEFS[item.clef].name}` });
+    return ready();
+  }
   ui.staff.innerHTML = renderStaff(item.clef, item.note, {
     key: item.key,
     label: `Note im ${CLEFS[item.clef].name}${item.key ? `, Tonart ${keyName(item.key)}` : ''}`,
@@ -919,7 +924,7 @@ function showFeedback(result, tapped) {
         '<span class="mic-level"><i></i></span><span class="heard"></span>' +
         '<button type="button" class="link-btn" data-action="mictest">Test</button></span>';
     } else {
-      const hint = trainer.isSequence ? 'Spiel die Noten von links nach rechts.' : 'Tippe die passende Taste.';
+      const hint = trainer.isSequence ? 'Spiel die Noten von links nach rechts.' : trainer.current?.pair ? 'Drück beide Tasten gleichzeitig.' : 'Tippe die passende Taste.';
       ui.feedback.innerHTML = trainer.progress.answered === 0 ? `<span class="hint">${hint}</span>` : '';
     }
     return;
@@ -934,9 +939,11 @@ function showFeedback(result, tapped) {
   }
   if (correct && result.notes?.length > 1) {
     ui.feedback.className = 'feedback right';
+    // Zweiklang-Stufe: Intervall dazu nennen (Terz, Quinte …)
+    const interval = item.pair ? ` (${intervalName(result.notes[0], result.notes[1])})` : '';
     ui.feedback.innerHTML =
       `<span class="verdict">Richtig</span><span class="name">${result.notes.map(germanName).join(' + ')}</span>` +
-      `<span class="octave">${result.notes.map(helmholtzName).join(' + ')}</span>`;
+      `<span class="octave">${result.notes.map(helmholtzName).join(' + ')}${interval}</span>`;
     return;
   }
   let played = '';

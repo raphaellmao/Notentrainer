@@ -112,6 +112,45 @@ export function renderSequence(clef, notes, { states = [], current = -1, label =
   );
 }
 
+// Zweiklang (Stufe „Zweiklänge“): zwei ganze Noten übereinander. Bei einer Sekunde (Nachbartöne) stünden die Köpfe
+// ineinander – wie im Notendruck steht dann die obere Note rechts daneben. Hilfslinien reichen über beide Köpfe.
+export const CHORD = { noteX: 74, secondShift: 16.4 };
+
+export function chordLayout(clef, notes) {
+  const sorted = [...notes].sort((a, b) => staffStep(clef, a) - staffStep(clef, b));
+  const steps = sorted.map((n) => staffStep(clef, n));
+  const second = steps[1] - steps[0] === 1;
+  const heads = sorted.map((note, i) => ({
+    note,
+    step: steps[i],
+    x: second ? CHORD.noteX - CHORD.secondShift / 2 + i * CHORD.secondShift : CHORD.noteX,
+    y: stepY(steps[i]),
+  }));
+  // Hilfslinien: je Linie über alle Köpfe, die so weit draußen liegen
+  const ledgerSet = [...new Set(heads.flatMap((h) => ledgerSteps(h.step)))];
+  const ledgers = ledgerSet.map((s) => {
+    const reach = heads.filter((h) => (s < 0 ? h.step <= s : h.step >= s));
+    return { y: stepY(s), x1: Math.min(...reach.map((h) => h.x)) - GEOMETRY.ledgerHalf, x2: Math.max(...reach.map((h) => h.x)) + GEOMETRY.ledgerHalf };
+  });
+  return { clef, heads, second, ledgers, lineYs: [0, 2, 4, 6, 8].map(stepY), clefY: stepY(CLEFS[clef].anchorStep) };
+}
+
+export function renderChord(clef, notes, { label = 'Notensystem mit einem Zweiklang' } = {}) {
+  const g = GEOMETRY;
+  const L = chordLayout(clef, notes);
+  const lines = L.lineYs.map((y) => `<line class="staff-line" x1="${g.lineLeft}" y1="${y}" x2="${g.lineRight}" y2="${y}"/>`).join('');
+  const ledgers = L.ledgers.map((l) => `<line class="ledger-line" x1="${+l.x1.toFixed(2)}" y1="${l.y}" x2="${+l.x2.toFixed(2)}" y2="${l.y}"/>`).join('');
+  return (
+    `<svg class="staff" viewBox="0 0 ${g.width} ${g.height}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${label}">` +
+    `<g class="staff-lines" stroke="currentColor" stroke-width="${g.lineWidth}">${lines}</g>` +
+    `<g class="clef" data-clef="${clef}" transform="translate(${g.clefX} ${L.clefY}) scale(${SPACE})" fill="currentColor">${CLEF_SHAPES[clef]}</g>` +
+    `<g class="ledger-lines" stroke="currentColor" stroke-width="${g.ledgerWidth}">${ledgers}</g>` +
+    L.heads.map((h) => accidentalOf(h.note, h.x - 17 - (L.second && h.x > CHORD.noteX ? CHORD.secondShift : 0), h.y)).join('') +
+    L.heads.map((h) => `<g class="note" data-note="${h.note}" transform="translate(${+h.x.toFixed(2)} ${h.y})" fill="currentColor"><path fill-rule="evenodd" d="${WHOLE_NOTE}"/></g>`).join('') +
+    `</svg>`
+  );
+}
+
 // Einzelnote mit Tonart (Stufe „Tonarten“): Die Zeichen stehen wie im Notensatz der Lieder hinter dem
 // Schlüssel; das Blatt ist immer gleich breit (Platz für drei Zeichen), damit es beim Wechsel nicht springt.
 export const KEYED = {

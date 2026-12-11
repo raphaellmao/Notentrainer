@@ -103,6 +103,11 @@ Reines HTML/CSS/JavaScript, keine Frameworks, kein Build-Schritt. Läuft als PWA
   bei der Erkennung heraus – auch bei einem stark verstimmten Klavier.
 - **Vorzeichen:** Stufe „Vorzeichen“ mit Kreuz und b (deutsche Namen: Cis … Ais, Des Es Ges As B); Fis und Ges sind dieselbe
   Taste. Lieder können eine Tonart haben (`key` in `js/songs.js`), die Vorzeichen setzt der Notensatz nach den üblichen Regeln.
+- **Zweiklänge:** Stufe „Zweiklänge“ – zwei Stammtöne von Stufe 1 gleichzeitig (Sekunde bis Oktave, `pairNotes`), beide
+  Tasten drücken (zwei Finger; mit Mikrofon genügt ein erkannter Ton). Läuft über denselben Weg wie Zusammenklänge in
+  Liedern (`answerChord`, Warte-Modus inklusive). Darstellung `renderChord`: bei einer Sekunde steht die obere Note rechts
+  daneben, Hilfslinien reichen über beide Köpfe. Rückmeldung nennt das Intervall; Auswahl gewichtet nach beiden Noten
+  (`pickPair`), nie derselbe Zweiklang zweimal.
 - **Tonarten:** Stufe „Tonarten“ – Einzelnoten mit Tonart-Vorzeichen am Zeilenanfang (G-, D-, A-, F-, B-, Es-Dur), die Note
   selbst ohne Zeichen: f¹ in G-Dur wird als Fis gespielt. 60 % der Aufgaben sind Noten, die die Tonart verändert; die Statistik
   zählt je Tonart getrennt (`treble:F#4@G`). Wer den Stammton spielt, bekommt den Hinweis „in G-Dur wird F zu Fis“.
