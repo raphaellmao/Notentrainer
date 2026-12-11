@@ -27,6 +27,7 @@ const MIC_DELAY_RIGHT = 400;
 const MIC_SEQ_DELAY_RIGHT = 150;
 const MISS_LOCK = 250; // so lange nach einer falschen Note keine weitere Eingabe (Nachklang)
 const HINT_AFTER = 2; // ab dem zweiten Fehlversuch zeigt die Klaviatur die richtige Taste
+const MISS_SHOW = 1200; // so lange steht „Nochmal – gespielt: …“, danach wieder die Hör-Anzeige
 
 const storage = (() => {
   try {
@@ -38,7 +39,7 @@ const storage = (() => {
 
 // Importierte Lieder (ABC) – im Browser gespeichert; ungültige Einträge werden übergangen
 // Versionsnummer zum Ablesen in der App (gleich wie VERSION in sw.js – ein Test achtet darauf)
-const APP_VERSION = '1.27.1';
+const APP_VERSION = '1.27.2';
 
 const USER_SONGS_KEY = 'notentrainer.lieder.v1';
 let userSongs = loadUserSongs();
@@ -985,9 +986,11 @@ const mic = new Microphone({
     ui.feedback.querySelector('.listen-text').textContent =
       now - lastSoundAt > 8000
         ? 'Ich höre nichts – Handy näher ans Klavier?'
-        : trainer.current?.notes
-          ? 'Zusammenklang – nicht erkannt? Oberste Note einzeln nachspielen'
-          : 'Spiel die Note am Klavier';
+        : (trainer.tries ?? 0) >= HINT_AFTER
+          ? 'Spiel die grüne Taste' // Warte-Modus: nach zwei Fehlversuchen zeigt die Klaviatur die Lösung
+          : trainer.current?.notes
+            ? 'Zusammenklang – nicht erkannt? Oberste Note einzeln nachspielen'
+            : 'Spiel die Note am Klavier';
   },
   onEnded: () => {
     stopMic();
@@ -1446,7 +1449,13 @@ function showMiss({ tries, item }, tapped) {
     drawKeyboard();
     locked = false;
   }, MISS_LOCK);
+  // nach kurzer Zeit wieder die Hör-Anzeige (Pegel, „höre: …“, „Test“) – die Aufgabe wartet weiter
+  clearTimeout(missFeedbackTimer);
+  missFeedbackTimer = setTimeout(() => {
+    if (ui.feedback.classList.contains('miss') && mic.active) showFeedback(null); // Text „Spiel die grüne Taste“ setzt onLevel
+  }, MISS_SHOW);
 }
+let missFeedbackTimer = 0;
 
 // Liedfortschritt: Ergebnis des Durchgangs je Takt merken (fehlerfrei oder nicht). Takte ohne eigene Note
 // (Pausentakte, ausgelassene Stellen) im gespielten Bereich zählen als fehlerfrei, damit sie nicht ewig „neu“ sind.
